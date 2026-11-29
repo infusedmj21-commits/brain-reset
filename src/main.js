@@ -18,7 +18,8 @@ import { seedVentures } from './data/ventures.js';
 import { seedRoles } from './data/money.js';
 import { renderMoney } from './views/money.js';
 import { renderHealth } from './views/health.js';
-import { renderReview } from './views/review.js';
+import { renderWeekly } from './views/weekly.js';
+import { renderProgressV2 } from './views/progress-v2.js';
 import { renderTasks } from './views/tasks.js';
 import { openTaskCount } from './data/tasks.js';
 import { seedHealth } from './data/health.js';
@@ -40,13 +41,14 @@ const routes = {
   ventures: (el, rerender, ctx) => (ctx.params[0] ? renderVentures(el, rerender, ctx) : renderBuild(el, rerender, ctx)),
   money: renderMoney,
   health: renderHealth,
-  review: renderReview,
+  review: renderWeekly, // weeks before V2 open the old review
   tasks: renderTasks,
   today: renderToday,
   palace: renderPalace,
   unprompted: renderUnprompted,
   sprint: renderSprint,
-  progress: renderProgress,
+  progress: renderProgressV2,
+  history: renderProgress, // the old 4-week grid
   cards: renderCards,
   spanish: renderSpanish,
   life: renderLife,
@@ -61,7 +63,7 @@ function tabFor(route, params) {
   if (route === 'focus' || route === 'dashboard') return 'home';
   if (route === 'spanish') return 'spanish';
   if (route === 'cards') return params[1] === 'es' ? 'spanish' : 'life';
-  if (route === 'progress' || route === 'review') return 'progress';
+  if (route === 'progress' || route === 'review' || route === 'history') return 'progress';
   if (LIFE_ROUTES.includes(route)) return 'life';
   return 'home';
 }
@@ -99,14 +101,16 @@ async function render() {
     if (own) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  const PROGRESS = [['progress', 'Progress'], ['review', 'Weekly review'], ['history', 'History']];
   const COGNITIVE = [['today', 'Checklist'], ['sprint', 'Sprint'], ['palace', 'Palace'], ['unprompted', 'Unprompted']];
   const SUBNAVS = {
     money: [['money', 'Overview'], ['money/insights', 'Insights'], ['money/tax', 'Tax']],
     today: COGNITIVE,
     palace: COGNITIVE,
     unprompted: COGNITIVE,
-    progress: [['progress', 'Progress'], ['review', 'Weekly review']],
-    review: [['progress', 'Progress'], ['review', 'Weekly review']]
+    progress: PROGRESS,
+    review: PROGRESS,
+    history: PROGRESS
   };
   const path = [name, ...params].join('/');
   const subnav = document.getElementById('subnav');
