@@ -77,8 +77,28 @@ export async function pullChanges(database, api) {
   return changed;
 }
 
+export const TABLES_KEY = 'sync_tables';
+
+/**
+ * Older app versions skip rows for tables they don't know yet but still move the cursor
+ * past them. So whenever this build syncs more tables than the build that last synced
+ * here, pull everything again once. Merging is newer-wins and never queues pushes, and
+ * the outbox is untouched, so this is safe to repeat.
+ */
+export async function ensureTableCoverage(database) {
+  const signature = [...SYNCED_TABLES].sort().join(',');
+  const stored = await getMeta(TABLES_KEY, database);
+  if (stored === signature) return false;
+  const known = new Set((stored ?? '').split(',').filter(Boolean));
+  const grew = SYNCED_TABLES.some((t) => !known.has(t));
+  if (grew) await setMeta(CURSOR_KEY, 0, database);
+  await setMeta(TABLES_KEY, signature, database);
+  return grew;
+}
+
 /** Push first so the server holds our latest, then pull what other devices sent. */
 export async function syncOnce(database, api) {
+  await ensureTableCoverage(database);
   const pushed = await pushOutbox(database, api);
   const pulled = await pullChanges(database, api);
   await setMeta(LAST_SYNC_KEY, new Date().toISOString(), database);

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDB, doneByDate, save, setHabit } from '../src/db.js';
-import { mergeRemote, pendingCount, pullChanges, pushOutbox, syncOnce } from '../src/sync-core.js';
+import { createDB, doneByDate, getMeta, save, setHabit, setMeta } from '../src/db.js';
+import { CURSOR_KEY, TABLES_KEY, ensureTableCoverage, mergeRemote, pendingCount, pullChanges, pushOutbox, syncOnce } from '../src/sync-core.js';
 
 // An in-memory stand-in for the Supabase table and push_rows function,
 // with the same "only newer rows win" rule and an increasing server_seq.
@@ -102,3 +102,24 @@ describe('sync between two devices', () => {
     expect(await pendingCount(phone)).toBe(1);
   });
 });
+
+describe('upgrading to a build with new tables', () => {
+  it('re-pulls once so rows an older build skipped arrive', async () => {
+    // The laptop ran an older build: it had synced past a V2 row it didn't know.
+    await save('focus_sessions', { id: 'f1', date: '2026-11-29', status: 'finished', active_seconds: 600 }, phone);
+    await syncOnce(phone, server);
+    await setMeta(TABLES_KEY, 'checkins,shifts', laptop); // what the old build knew
+    await setMeta(CURSOR_KEY, 999, laptop); // and the cursor had moved past everything
+    await syncOnce(laptop, server);
+    expect((await laptop.focus_sessions.get('f1'))?.active_seconds).toBe(600);
+  });
+  it('only does it once, and keeps unsent local changes', async () => {
+    await setHabit('2026-11-29', 'spanish', true, {}, laptop);
+    await setMeta(TABLES_KEY, 'checkins', laptop);
+    expect(await ensureTableCoverage(laptop)).toBe(true);
+    expect(await getMeta(CURSOR_KEY, laptop)).toBe(0);
+    expect(await ensureTableCoverage(laptop)).toBe(false);
+    expect(await pendingCount(laptop)).toBe(1);
+  });
+});
+
