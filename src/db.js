@@ -30,7 +30,23 @@ export const SYNCED_TABLES = [
   'payslips',
   'day_logs',
   'fc_cards',
-  'fc_reviews'
+  'fc_reviews',
+  // Artemis V2 (db v8): missions, sessions, outcomes and progression. Every row is a source fact;
+  // XP and rank are derived from these, never stored as a mutable counter.
+  'mission_plans',
+  'plan_adjustments',
+  'focus_sessions',
+  'study_sessions',
+  'venture_outcomes',
+  'parked_ideas',
+  'experiments',
+  'attention_weeks',
+  'rank_reviews',
+  'season_plans',
+  'sleep_logs',
+  'commitments',
+  'ai_records',
+  'review_proposals'
 ];
 
 export function createDB(name = 'brain-reset') {
@@ -85,6 +101,23 @@ export function createDB(name = 'brain-reset') {
     fc_cards: 'id, deck, updated_at',
     fc_reviews: 'id, card_id, deck, date, updated_at',
     fc_media: 'id'
+  });
+  // v8: Artemis V2. Additive only: no existing table or field changes.
+  db.version(8).stores({
+    mission_plans: 'id, date, updated_at', // day:<date>, one canonical plan per local date
+    plan_adjustments: 'id, date, updated_at', // append-only edits to a day's plan
+    focus_sessions: 'id, date, status, venture_id, updated_at', // Build work, timestamp-based
+    study_sessions: 'id, date, status, kind, updated_at', // Spanish (and other study) time
+    venture_outcomes: 'id, date, venture_id, updated_at', // outputs and external evidence
+    parked_ideas: 'id, eligible_date, status, updated_at',
+    experiments: 'id, status, updated_at',
+    attention_weeks: 'id, week_start, updated_at', // manual Screen Time entries
+    rank_reviews: 'id, week_start, updated_at', // rank:<monday>:<rules>
+    season_plans: 'id, start, updated_at',
+    sleep_logs: 'id, date, updated_at',
+    commitments: 'id, updated_at', // recurring payments the owner has confirmed
+    ai_records: 'id, kind, ref, updated_at', // validated AI assessments/reviews (no chain of thought)
+    review_proposals: 'id, status, updated_at'
   });
   return db;
 }
