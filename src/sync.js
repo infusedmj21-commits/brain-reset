@@ -55,6 +55,14 @@ export async function getUser() {
   return data.session?.user ?? null;
 }
 
+/** The current access token, for calling the app's own server functions (never stored). */
+export async function getAccessToken() {
+  const sb = supabase();
+  if (!sb) return null;
+  const { data } = await sb.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
 export async function syncStatus() {
   return {
     configured: syncConfigured(),

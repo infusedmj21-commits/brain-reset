@@ -1056,3 +1056,7 @@ em, i, .serif { font-family: var(--body); }
 .period .filter { min-height: 44px; padding: 0 16px; }
 .week-title { margin: 0; font-size: 1.35rem; text-align: center; flex: 1; }
 #view > .card.proposal { margin-top: 12px; }
+.plain-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: 0.9rem; }
+.ai-sugg { display: block; color: var(--muted); margin-top: 4px; }
+.ai-sugg b { color: var(--text); }
+.ai-review .obs { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
