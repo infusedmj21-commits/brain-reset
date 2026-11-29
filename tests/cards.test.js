@@ -154,4 +154,25 @@ describe('shipped decks', () => {
       expect(noteStatus(defs, new Map([['x:a:spec', placed], ['x:a:serve', placed]]), new Set()).key).toBe('known');
     });
   });
+
+  describe('V2 Spanish budget', () => {
+    it('recovery and long days add no new cards, overriding the minimum of 5', async () => {
+      const { missionBudget, oralSubgoal } = await import('../src/logic/cards.js');
+      const adaptive = { count: 12, total: 12, reasons: ['Normal day'] };
+      expect(missionBudget(adaptive, { plan: { mode: 'recovery', effective_targets: { spanish: 5 } } }).count).toBe(0);
+      expect(missionBudget(adaptive, { plan: { mode: 'long', effective_targets: { spanish: null } } }).count).toBe(0);
+      expect(oralSubgoal(10)).toBe(3);
+      expect(oralSubgoal(25)).toBe(10);
+    });
+    it('fits new cards into the card minutes left after reviews, never negative', async () => {
+      const { missionBudget } = await import('../src/logic/cards.js');
+      const adaptive = { count: 20, total: 20, reasons: ['Full day'] };
+      const plan = { mode: 'free', effective_targets: { spanish: 10 } }; // 7 card minutes
+      expect(missionBudget(adaptive, { plan, reviewsDue: 0 }).count).toBe(12);
+      expect(missionBudget(adaptive, { plan, reviewsDue: 20 }).count).toBe(6);
+      expect(missionBudget(adaptive, { plan, reviewsDue: 60 }).count).toBe(0);
+      expect(missionBudget(adaptive, { plan, reviewsDue: 0, doneToday: 10 }).count).toBe(2);
+    });
+  });
 });
+

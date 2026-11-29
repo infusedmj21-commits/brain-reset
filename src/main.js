@@ -13,6 +13,7 @@ import { renderHome } from './views/home.js';
 import { renderMissions } from './views/missions.js';
 import { renderFocus } from './views/focus.js';
 import { renderVentures } from './views/ventures.js';
+import { renderBuild } from './views/build.js';
 import { seedVentures } from './data/ventures.js';
 import { seedRoles } from './data/money.js';
 import { renderMoney } from './views/money.js';
@@ -35,7 +36,8 @@ const routes = {
   home: renderMissions,
   focus: renderFocus,
   dashboard: renderHome, // the pre-V2 Home, kept reachable until V2 is accepted
-  ventures: renderVentures,
+  // Build is the new primary-venture screen; #/ventures/all and #/ventures/<id> keep the old list and detail.
+  ventures: (el, rerender, ctx) => (ctx.params[0] ? renderVentures(el, rerender, ctx) : renderBuild(el, rerender, ctx)),
   money: renderMoney,
   health: renderHealth,
   review: renderReview,

@@ -1,4 +1,4 @@
-import { db, firstActiveDate, getDayPlan, live } from '../db.js';
+import { db, firstActiveDate, getDayPlan, getRow, live } from '../db.js';
 import { getCheckin } from './checkins.js';
 import { lastImport, listPayments, listShifts } from './money.js';
 import { listTasks } from './ventures.js';
@@ -46,33 +46,25 @@ export async function openTasks(database = db) {
 
   const tasks = [];
 
-  const gap = gapBefore(date, activeDates({ habitLogs, workouts, focus: allFocus }));
-  if (gap && !(await getCheckin(gap.id, database))) tasks.push({ kind: 'gap', id: gap.id, gap });
+  // V2 (spec §2.3, §11): coming back needs no explanation, so the old "why the gap?" item is gone.
 
   for (const s of shiftsToConfirm(shifts, date)) tasks.push({ kind: 'shift', id: s.id, shift: s });
 
 
-  if (!focus.length) {
-    const active = ventures.filter((v) => v.status !== 'archived');
-    const top = rankTasks(ventureTasks.filter((t) => active.some((v) => v.id === t.venture_id)))[0];
-    const vname = (id) => ventures.find((v) => v.id === id)?.name ?? '';
-    tasks.push({
-      kind: 'link', id: 'focus', href: '#/home',
-      title: 'Pick today’s 3 tasks',
-      detail: top ? `Top of your list: “${top.title}” (${vname(top.venture_id)}).` : 'No venture tasks yet: add a few under Ventures first.',
-      why: 'Three tasks with a set time and place get done far more often than a loose to-do list.'
-    });
-  }
+  // V2: the old "Pick today's 3" nudge is replaced by the next action on Today.
 
   const hist = scoreHistory(scores);
-  const due = ventures.filter((v) => v.status !== 'archived' && needsRescore(hist[v.id]?.latest, date, daysBetween));
+  // V2: only the primary venture, and only once it has been scored (legacy scores are an optional
+  // offline fallback, so an unscored venture isn't an obligation).
+  const { venture_id: primaryId } = (await getRow('checkins', 'setting:active_venture', database))?.values ?? {};
+  const due = ventures.filter((v) => v.id === primaryId && hist[v.id]?.latest && needsRescore(hist[v.id]?.latest, date, daysBetween));
   if (due.length) {
     const age = (v) => {
       const last = hist[v.id]?.latest?.date;
       return last ? `${v.name} (${daysBetween(last, date)} days ago)` : `${v.name} (never scored)`;
     };
     tasks.push({
-      kind: 'link', id: 'rescore', href: '#/ventures',
+      kind: 'link', id: 'rescore', href: `#/ventures/${encodeURIComponent(primaryId)}`,
       title: `Rescore ${due.length} venture${due.length === 1 ? '' : 's'}`,
       detail: due.map(age).join(', '),
       why: 'Impact, urgency and effort drift week to week. Fresh scores keep today’s task ranking honest.'
@@ -109,8 +101,7 @@ export async function openTasks(database = db) {
     });
   }
 
-  const onTicks = ['creatine', 'protein'].filter((k) => currentRules().enabledOn(date).has(k));
-  if (onTicks.some((k) => !ticks[k])) tasks.push({ kind: 'ticks', id: 'ticks', ticks });
+  // V2: optional daily habit ticks are no longer Inbox items (they live in Health).
 
   return tasks;
 }
