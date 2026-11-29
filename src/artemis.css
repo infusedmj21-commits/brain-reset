@@ -1043,8 +1043,10 @@ em, i, .serif { font-family: var(--body); }
 .lvl { display: grid; gap: 6px; }
 .att-list, .ach { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .att-list li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: baseline; }
-.ach li { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; opacity: 0.6; }
-.ach li.got { opacity: 1; border-color: var(--accent); }
+.ach li { display: grid; gap: 2px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); }
+.ach li b { color: var(--muted); font-weight: 600; }
+.ach li.got b { color: var(--text); }
+.ach li.got { border: 1px solid var(--accent); }
 .proposal { border-color: var(--accent); }
 .progress-line { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); text-decoration: none; margin-top: 12px; }
 .progress-line > span:nth-child(2) { flex: 1; }

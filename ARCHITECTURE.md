@@ -1,6 +1,8 @@
 # Artemis: how the app is built
 
-Artemis (repo and database name: `brain-reset`) is Michael's personal life dashboard: Home, Ventures, Money, Health and Tasks, wrapped around the **Brain Reset routine** (a daily checklist, arithmetic sprint, memory palace, Unprompted speaking sessions and flashcards). One person uses it, on an iPhone home-screen install and a Windows/Chrome install, kept in step by sync.
+Artemis (repo and database name: `brain-reset`) is Michael's personal app. Since V2 it is built around **two daily missions, Build and Spanish**: a Today screen that plans each day from his shifts, timestamped sessions, deterministic XP and weekly ranks, a weekly review, and an optional, switched-off AI layer. The older modules (Money, Health, the Brain Reset routine, flashcards, ventures) all still work and live under the Life tab. One person uses it, on an iPhone home-screen install and a Windows/Chrome install, kept in step by sync.
+
+The V2 product specification and its evaluation cases are private and are not in this repo.
 
 This document is the map. `CLAUDE.md` holds the rules that must not be broken; read it first.
 
@@ -16,14 +18,14 @@ This document is the map. `CLAUDE.md` holds the rules that must not be broken; r
 | Sync | Supabase (`@supabase/supabase-js`), one generic table, email + password auth |
 | Flashcards | `ts-fsrs` 6 (FSRS scheduler) |
 | Payslips | `pdfjs-dist`, loaded with a dynamic import only when a PDF is uploaded |
-| Fonts | `@fontsource/inter` and `instrument-serif` (Fredoka and Nunito are installed but belong to the old look) |
+| Fonts | `@fontsource/inter` only (Instrument Serif, Fredoka and Nunito are installed but unused) |
 | Tests | Vitest 5 in Node, with `fake-indexeddb` for database tests |
-| Hosting | Vercel, auto-deploys every push to `main` (no workflow files in the repo; it's set up in the Vercel dashboard) |
+| Hosting | Vercel, auto-deploys every push to `main` (set up in the Vercel dashboard). Serverless functions in `api/` (AI only, off by default) |
 
 ```bash
 npm install
 npm run dev       # dev server
-npm test          # vitest run (about 180 tests, all must pass)
+npm test          # vitest run (about 240 tests, all must pass)
 npm run build     # production build into dist/
 npm run preview   # serve dist/ on :4173, for browser checks of the real build
 ```
@@ -35,26 +37,31 @@ The repo is **public** on GitHub (`infusedmj21-commits/brain-reset`). Treat ever
 ## 2. Folder layout and layering
 
 ```
-index.html          the shell: room background, splash, sidebar/tab bar <nav>, panel, #subnav, #view
+index.html          the shell: sidebar/tab bar <nav> (Today, Build, Spanish, Progress, Life + desktop shortcuts), panel, #subnav, #view
 vite.config.js      PWA manifest + Workbox, test env
-public/             icons (A monogram, flat #B83A28), room.webp (blurred background, 9 KB)
-supabase/schema.sql the whole server side: one table, RLS policies, push_rows() function
+public/             icons
+api/                Vercel functions: api/intelligence/{assess-task,assess-outcome,review,usage}.js; shared flow in api/_lib/core.js
+supabase/schema.sql sync server side: one table, RLS policies, push_rows()
+supabase/ai_ledger.sql  optional AI usage ledger (only needed when AI is switched on)
 src/
-  main.js           router, tab bar/sidebar state, subnavs, update handling, sync start
+  main.js           router, tab/sidebar state, subnavs, update handling, sync start
   config.js         Supabase URL + publishable (anon) key; Vercel env vars override
-  db.js             Dexie schema (versions 1–7), save/remove/live, export/import, day/habit helpers
-  sync-core.js      pure push/pull/merge logic (unit tested, no Supabase import)
-  sync.js           Supabase client, auth, when to sync, status for the UI
-  theme.js          applies the single "glass" theme; greeting name (per device, localStorage)
-  motion.js         page entrance motion and number count-ups
-  ui.js             esc() (HTML escaping), toast(), timers/rings, chime, image compression, confirmAction
-  styles.css        the original "Style A" base styles (still loaded; many base classes live here)
-  glass.css         the current look; overrides styles.css under :root[data-theme="glass"]
-  logic/            PURE functions: no DOM, no database. All the rules and maths. Unit tested.
+  db.js             Dexie schema (versions 1–8), save/remove/live, export/import
+  sync-core.js      pure push/pull/merge logic, incl. re-pull when the synced table set grows
+  sync.js           Supabase client, auth, access token for /api calls, when to sync
+  theme.js, motion.js, ui.js
+  styles.css        original base styles (still loaded; many base classes live here)
+  artemis.css       the V2 look; overrides styles.css under :root[data-theme="artemis"]
+  logic/            PURE functions: no DOM, no database. All rules and maths. Unit tested.
+                    V2: capacity.js (day classes, targets, recovery), plan.js (frozen daily plans),
+                    sessions.js (timestamped sessions), build.js (queue, outcomes, ideas, goal),
+                    progression.js (XP, rank, seasons, achievements, attention, workload proposals),
+                    ai-contracts.js + ai-policy.js (AI schemas, scoring in code, generic policy)
   data/             database access per area: reads with live(), writes with save()/remove()
+                    V2: missions.js, sessions.js, build.js, progress.js, ai.js
   views/            one module per screen: render(el, rerender, ctx)
-  decks/            flashcard deck JSON shipped with the app + index.js (bundled + imported decks)
-scripts/            deck build pipelines (Python) and check-deck.mjs
+  decks/            flashcard deck JSON shipped with the app + index.js
+scripts/            deck pipelines (Python), check-deck.mjs, ai-bench/run.mjs (AI benchmark runner)
 tests/              vitest specs + sanitised payslip text fixtures
 ```
 
@@ -70,31 +77,31 @@ Hash routing: `#/name/param1/param2`. `main.js` splits the hash on `/` and calls
 
 | Route | Module | Sub-routes (params) |
 |---|---|---|
-| `home` | `views/home.js` | none |
-| `ventures` | `views/ventures.js` | `ventures/<id>` (one venture) |
-| `money` | `views/money.js` | `money/insights`, `money/tax`, `money/import` (opens Overview and scrolls to the import card) |
+| `home` | `views/missions.js` (Today) | none |
+| `focus` | `views/focus.js` | `focus/new`, `focus/new/<minutes>` (start form); plain `focus` shows the open session |
+| `ventures` | `views/build.js` (Build) | `ventures/all` (old list), `ventures/<id>` (old detail, `views/ventures.js`) |
+| `spanish` | `views/spanish.js` | `spanish/session`, `spanish/session/<minutes>` (auto-begins a session) |
+| `progress` | `views/progress-v2.js` | none |
+| `review` | `views/weekly.js` | `review/<YYYY-MM-DD>`; weeks before V2 started open the old `views/review.js` |
+| `history` | `views/progress.js` | the old 4-week grid |
+| `life` | `views/life.js` | none |
+| `dashboard` | `views/home.js` | the pre-V2 Home, kept reachable |
+| `money` | `views/money.js` | `money/insights`, `money/tax`, `money/import` |
 | `health` | `views/health.js` | `health/workout/<id>`, `health/exercise/<id>` |
-| `tasks` | `views/tasks.js` | none |
-| `settings` | `views/settings.js` | none |
-| `review` | `views/review.js` | `review/<YYYY-MM-DD>` (any date; snaps to that week's Monday) |
-| `today` | `views/today.js` | none |
-| `sprint` | `views/sprint.js` | `sprint/result/…`, `sprint/weak` |
-| `palace` | `views/palace.js` | `palace/edit/…`, `palace/session/…`, `palace/result/…` |
-| `unprompted` | `views/unprompted.js` | `unprompted/session/<id>`, `unprompted/view/<id>` |
-| `progress` | `views/progress.js` | none |
+| `tasks` | `views/tasks.js` | none (the Inbox) |
+| `settings` | `views/settings.js` + `views/settings-v2.js` | none |
+| `today` | `views/today.js` | the old routine checklist |
+| `sprint`, `palace`, `unprompted` | as before | as before |
 | `cards` | `views/cards.js` | `cards/study/<deck>`, `cards/place/<deck>`, `cards/browse/<deck>`, `cards/practice/<deck>` |
 
 There are **no query strings**: `#/cards/practice/es?x` would make `es?x` the deck id. Pass state through module variables instead (see `setPracticePreset` in `views/cards-tools.js`).
 
 ### Tabs and subnavs
 
-- **Phone:** a fixed glass tab bar with Home, Tasks, Ventures, Money, Health and **Reset**. The Reset tab's `data-tab` is `today`. A sliding `.tab-pill` sits under the active tab via the CSS variable `--i`.
-- **Desktop (≥760px):** the same `<nav>` becomes a sidebar rail (76px) that opens to 252px. The open/closed state is kept in localStorage (`artemis-sidebar`). The Settings link is `side-only`.
-- **Tab mapping:** `today`, `sprint`, `palace`, `unprompted`, `progress` and `cards` all light up the Reset tab. `settings` lights Tasks, and `review` lights Home.
-- **Subnavs** (`SUBNAVS` in `main.js`), with none on `sprint`:
-  - Reset: Today · Cards · Palace · Unprompted · Progress
-  - Tasks: To do · Settings
-  - Money: Overview · Insights · Tax
+- **Phone:** a fixed bottom tab bar with five tabs: Today (`home`), Build (`ventures`), Spanish, Progress and Life. The Life tab carries the Inbox count badge.
+- **Desktop (≥760px):** the same `<nav>` is a sidebar rail that opens to 252px (state in localStorage, `artemis-sidebar`). Money, Health, Inbox and Settings are `side-only` shortcuts.
+- **Tab mapping:** `tabFor(route, params)` in `main.js`. `focus` and `dashboard` light Today; `cards/*/es` lights Spanish and other cards routes light Life; `progress`, `review` and `history` light Progress; Money, Health, Inbox, Settings and the old routine screens light Life.
+- **Subnavs** (`SUBNAVS` in `main.js`): Money (Overview · Insights · Tax); the old routine screens (Checklist · Sprint · Palace · Unprompted); Progress (Progress · Weekly review · History).
 
 ### The view contract
 
@@ -114,13 +121,13 @@ export async function renderX(el, rerender, ctx) { … }
 
 ### Redraws from sync
 
-When a sync pulls changes, `main.js` re-renders only list-style routes: `home`, `ventures`, `money`, `tasks`, `today`, `progress` and `settings`. It never redraws while an input, textarea or select has focus, and never interrupts timed sessions.
+When a sync pulls changes, `main.js` re-renders only list-style routes: `home`, `ventures`, `money`, `tasks`, `today`, `progress`, `settings` and `life`. It never redraws while an input, textarea or select has focus, and never interrupts timed sessions.
 
 ### App updates (`registerType: 'prompt'`)
 
 The service worker checks for a new version at launch, whenever the app comes back to the front, and every 30 minutes. It only switches when `safeToReload()` allows:
-- never on `sprint`
-- never on any sub-route of `health`, `palace`, `unprompted` or `cards` (an open workout, session or study)
+- never on `sprint` or `focus`
+- never on any sub-route of `health`, `palace`, `unprompted`, `cards` or `spanish` (an open workout, session or study)
 - never while a form field has focus
 
 It retries after navigation and after a field loses focus. **If you add a new kind of in-progress screen, add it to `safeToReload`.**
@@ -155,6 +162,17 @@ Every table in `SYNCED_TABLES` syncs. `outbox` and `meta` are local machinery; `
 | `fc_cards` | v7 | each flashcard's FSRS state | `<noteId>:<type>` |
 | `fc_reviews` | v7 | every flashcard answer (rating, ms, prev_state, is_new) | uuid |
 | `fc_media` | v7 | cached audio/image lookups. **Local only, never synced.** | |
+| `mission_plans` | v8 | frozen daily plan: class, mode, `initial_targets`, `effective_targets`, `rank_targets`, exemption, `tentative` for days laid out ahead | `day:<date>` |
+| `plan_adjustments` | v8 | append-only record of every plan change | uuid |
+| `focus_sessions`, `study_sessions` | v8 | Build and Spanish sessions: `intervals` (timestamps), `active_seconds`, status, result, next action | uuid |
+| `venture_outcomes` | v8 | outputs and external evidence, with `duplicate_of` | uuid |
+| `parked_ideas` | v8 | ideas with a 14-day cooling date | uuid |
+| `rank_reviews` | v8 | one snapshot per completed ISO week; corrections mark `corrected` | `rank:<monday>:<rules>` |
+| `attention_weeks` | v8 | weekly feed minutes from Screen Time, with covered days | `attention:<monday>` |
+| `experiments` | v8 | one active process experiment, then its result and decision | uuid |
+| `ai_records` | v8 | validated AI results (structured facts and a short reason, never prompts) | `ai:<kind>:<ref>:<hash>` |
+| `review_proposals` | v8 | AI proposals awaiting approve/reject, expiring after 7 days | `<ai record>:p<n>` |
+| `season_plans`, `sleep_logs`, `commitments` | v8 | reserved for later use (synced, currently empty) | |
 
 ### The row contract
 
@@ -192,10 +210,19 @@ A new synced table also needs:
 | `tiktok` | `tiktok:<date>` | the day's TikTok log |
 | `deck` | `deck:<deckId>` | an **imported** flashcard deck (whole deck JSON in `values`) |
 | `card-flag` | `flag:<noteId>` | a flagged flashcard + note |
+| `setting` | `setting:missions` | V2: activation date, targets per day class, level, travel buffers per venue, day thresholds, step-up offer state |
+| `setting` | `setting:active_venture` | the Build next action and the task it came from |
+| `setting` | `setting:income_goal`, `setting:attention`, `setting:ai` | the private goal, the attention stage, AI consent |
+| `weekly_objective` | `objective:<monday>` | the owner-approved weekly Build objective |
+| `goal_actual` | `goal:<series>:<YYYY-MM>` | a recorded month for the goal, in integer pence (missing months show "Not recorded") |
+| `motivation` | `motivation:<date>` | optional motivation tap |
+| `review_v2` | `review_v2:<monday>` | the V2 weekly review; `completed_at` earns the weekly XP once |
+| `closeout` | `closeout:<date>` | optional day close-out, incl. explicit "didn't happen" marks |
+| `life_admin`, `capacity_step`, `achievement` | `admin:<date>`, `capstep:<date>:<class>`, `achievement:<id>` | facts that progression is derived from |
 
 ### Device-only state (localStorage)
 
-The theme preference (always glass now), the greeting name, the sidebar state and the Supabase session (`brain-reset-auth`).
+The theme preference (always artemis now), the greeting name, the sidebar state and the Supabase session (`brain-reset-auth`).
 
 ### Export and import
 
@@ -237,27 +264,55 @@ The newer `updated_at` wins, per row. Rows aren't merged field by field.
 
 ---
 
-## 6. Look and feel (glass theme)
+## 6. Look and feel (Artemis V2)
 
-- **Single theme:** `applyTheme()` always sets `data-theme="glass"`. The light, dark and auto preferences in `theme.js` are legacy, and the setting no longer changes anything.
-- **Base:** warm frosted glass over `public/room.webp` (a blurred room), with one terracotta accent and Inter plus Instrument Serif italic.
-- **Tokens:** under `:root[data-theme="glass"]` in `glass.css`: `--ink`, `--ink-2`, `--accent`, the panel tone, and chart colours checked for colour-blind contrast. `styles.css` still supplies many base classes (`.card`, `.btn`, `.chip`, `.vlist`, `.vrow`, `.field`, `.grid2`, `.tiles`…). `glass.css` restyles them.
+- **Single theme:** `data-theme="artemis"`: flat dark surfaces (`--bg #101418`, `--surface`, `--surface-raised`, `--line`), text `#F2F5F7` / muted `#ADB9C4`, Build accent green `--accent`, Spanish blue `--spanish`, `--warning`, `--danger`. Legacy token names from the glass theme are mapped onto these, so old screens follow the new palette. All text pairs are above 7:1 contrast.
+- **Components:** 12px radius cards, 44px buttons (`.btn`, `.btn.secondary`), a visible focus ring, quiet badges. Motion is a short fade (0.18s) on page change only; reduced motion turns it off.
 - **Hard-won layout rules (don't undo them):**
-  - **The panel's blur sits on `::before`, not on the panel.** `backdrop-filter` on an element makes it the containing block for `position: fixed` children, and that pinned the phone tab bar halfway down the page.
-  - **Never put a transform or filter on `.shell`, for the same reason.** Entrance motion animates the panel and sidebar only, uses `translate`, ends with `filter: none`, and removes its class afterwards.
+  - **Never put `backdrop-filter`, a transform or a filter on `.shell` or the panel.** They make it the containing block for `position: fixed` children, which unpins the phone tab bar.
   - **iOS date/time inputs ignore `width: 100%`.** They need `appearance: none; min-width: 0`, and `.grid2` uses `minmax(0, 1fr)`.
-  - **Use `overflow-wrap: break-word`, not `anywhere`.** `anywhere` broke words mid-word.
-  - **Elements styled `display: grid`/`flex` need an explicit `[hidden] { display: none }` rule.** Otherwise the `hidden` attribute does nothing; see `.browse-group[hidden]`.
-  - **The phone tab bar covers the bottom of the screen.** Don't rely on sticky footers there; put actions at the top or inline.
-- **Contrast:** muted text sitting directly on the panel uses the darker panel tone (`#4F342C`). Inside cards it's `#6A4A40`.
-- **Icons:** `views/icons.js` has `ICONS.<name>` (inline SVG, line style). There's no emoji in the UI; the Reset screens were converted.
-- **Home:** deliberately simple: a hero ring with mini stats, a calendar card, four stat cards (take-home is the accent), and today's 3 plus nudges. **Don't clutter it.** Michael explicitly asked for simplicity.
+  - **Use `overflow-wrap: break-word`, not `anywhere`.**
+  - **Elements styled `display: grid`/`flex` need an explicit `[hidden] { display: none }` rule.**
+  - **The phone tab bar covers the bottom of the screen.** Put actions inline, not in sticky footers.
+- **Icons:** `views/icons.js` (inline SVG). No emoji. Rank emblems are original shield shapes (`views/progress-parts.js`).
+- **Today must stay simple:** two mission cards, the capacity chip, and at most a recovery panel, an offer card, the optional close-out and one progress line. Michael asked for an uncluttered home screen; new things go in Progress or Life, not Today.
 
 ---
 
 ## 7. Features by area
 
-### Home (`views/home.js`)
+### V2 core
+
+**Today** (`views/missions.js`, `data/missions.js`, `logic/capacity.js`, `logic/plan.js`)
+- `classifyDay(shifts, date, settings)` gives the day class (free, ordinary, late_short, long, constrained, recovery, rest) with leave-by and back-by times from per-venue travel buffers (Settings → Mission plan, matched case-insensitively).
+- `ensurePlan(date)` freezes the day's plan on first open and lays out tentative plans for the rest of the ISO week; a tentative plan is rebuilt on its own day. Lowering a target after work started doesn't lower `rank_targets` without an explicit exemption.
+- Recovery: a gap of 2+ planned (non-rest) days offers 10/5; then a reduced plan; back to normal after a week of activity.
+- First-week step-up offer (`eligibleOffer`), optional motivation tap, optional close-out, one progress line.
+
+**Sessions** (`logic/sessions.js`, `data/sessions.js`, `views/focus.js`): timestamp intervals, pause/resume, confirmation after 2 hours open, merged overlaps and midnight splits so time never counts twice.
+
+**Build** (`views/build.js`, `data/build.js`, `logic/build.js`): one primary venture, weekly objective, next action, deterministic queue (`orderQueue`), outcomes with duplicate detection, 14-day idea parking, private goal in pence.
+
+**Spanish** (`views/spanish.js`): the mission card, a two-part session (reviews then speaking/listening), the embedded `es` deck. `missionBudget` limits new cards to the time available; no new cards on recovery, long, constrained or rest days.
+
+**Progress and the weekly review** (`logic/progression.js`, `data/progress.js`, `views/progress-v2.js`, `views/weekly.js`)
+- Everything is **derived from source facts** (sessions, outcomes, plans, reviews) each time, never kept as a counter, so edits and undo correct totals and both devices agree.
+- XP rules `xp-v1`: Build 1/min (cap 180), Spanish 2/min (cap 60 XP), output 40 / evidence 60 (2 a day, evidence once), target met 10 (2 a day), resistance 15 (1 a day), weekly review 20 (once per ISO week), supporting skills share 30 a day. Only days from the V2 activation date count.
+- Rank `rank-v1`: nine tiers, weekly gates on both missions' attainment, coverage ≥80%, at least 3 scheduled days, outputs/evidence and sustained capacity steps; unknown weeks pause a run, poor weeks break it; one promotion a week; no demotion; best kept. Snapshots are stored in `rank_reviews`.
+- 28-day seasons from activation, achievements stored once with their first date, the attention ladder (steps only after two complete weeks under target that felt manageable), one experiment at a time.
+- The weekly review shows numbers and the exact gate criteria first, then deterministic workload options (`workloadProposal`, within the caps, +15 Build / +5 Spanish, or smaller after two weak weeks), then three questions.
+
+### AI assistance (built, off by default)
+
+- **Server:** `api/_lib/core.js` → size cap, AI enabled and configured, Supabase token verified with Supabase, owner id check, minimal prompt from `logic/ai-policy.js`, idempotency key, reservation in the ledger (`supabase/ai_ledger.sql`; fails closed if missing), provider call with a timeout and at most one charged retry, re-validation in `logic/ai-contracts.js`, settlement. Provider adapters: `anthropic`, `openai`. The key is server env only.
+- **Env vars (Vercel, server side, never `VITE_`):** `AI_ENABLED`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL_OPERATIONS`, `AI_MODEL_REVIEW`, `AI_PRICE_OPS_INPUT_PPM`, `AI_PRICE_OPS_OUTPUT_PPM`, `AI_PRICE_REVIEW_INPUT_PPM`, `AI_PRICE_REVIEW_OUTPUT_PPM` (pence per million tokens), `AI_MONTHLY_BUDGET_PENCE`, `AI_OWNER_USER_ID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`.
+- **Rules:** the model returns anchored levels and suggestions only. Code computes the task score (`scoreTask`), drops unsupported evidence refs and ungrounded review observations, and filters proposals to an allowlist within bounds; approval re-checks them against current settings. Nothing the AI returns can change XP, rank, minutes or completions.
+- **App:** Settings → AI assistance (consent screen; opt-out deletes stored results), Assess on a task, Check on an outcome, and an optional AI review in the weekly review.
+- **Benchmark:** `node scripts/ai-bench/run.mjs <private cases.json> <dir outside the repo>`; reports `pending` without credentials.
+
+### Older modules
+
+### Old Home (`views/home.js`, now `#/dashboard`)
 - **Today's progress:** a ring with mini stats.
 - **Month calendar:** active days and gaps.
 - **Stat cards:** take-home pay, the next payday (no £0 payday shown), and others.
@@ -297,7 +352,7 @@ This replaced the old day-type picker. It works out how hard the day is from shi
 - **Palace:** a memory palace trainer with word picking, lenient recall scoring and weekly tests.
 - **Unprompted:** timed speaking sessions with countdowns based on timestamps, and next-day recall.
 
-**Progress:** a 4-week grid of habits, sprints and gaps.
+**History** (`#/history`, formerly Progress): a 4-week grid of habits, sprints and gaps.
 
 **Cards** (flashcards): see §8.
 
@@ -482,7 +537,7 @@ This is UK PAYE, week 1 to 52.
 
 ## 9. Tests
 
-- **Coverage:** `tests/*.test.js` cover routine, day load, money, payroll, tax (all payslip fixtures), cards (FSRS wrapper, adaptive count, gates, placement, struggling and status, deck validation, shipped decks), health, insights, palace, review, sync-core, tasks, ventures, weak spots, and the database.
+- **Coverage:** `tests/*.test.js` cover V2 capacity, plans, sessions, Build, progression (XP examples, rank gates, seasons, attention, workload proposals), the progress data layer, AI contracts and endpoints (with a fake Supabase and fake providers), and the older routine, day load, money, payroll, tax (all payslip fixtures), cards (FSRS wrapper, adaptive count, gates, placement, struggling and status, deck validation, shipped decks), health, insights, palace, review, sync-core, tasks, ventures, weak spots, and the database.
 - **Database tests:** they use `fake-indexeddb` and `createDB(name)`, so each test can have its own database.
 - **Shipped-decks test:** checks the bundled decks' invariants. For example, the Spanish deck is all stage 1 for now, and every bar note is `qa`. **Update it when you change the decks on purpose.**
 - **Browser checks:** done with Python Playwright against `npm run preview` on port 4173.
@@ -524,3 +579,5 @@ This is UK PAYE, week 1 to 52.
 - **Phase 6:** AI review of recorded Unprompted talks.
 - **Adaptive sprint trainer:** to be built on top of `weakSpots`.
 - **Supabase:** "Allow new users to sign up" should be turned off in the dashboard once all devices are signed in.
+- **AI activation:** pending owner approval (provider, budget, env vars, ledger SQL, then the benchmark).
+- **Not built in V2 P0:** sleep log UI, commitments, motivation-vs-output plot, per-week calendar on Progress, review follow-up thread. Tables exist for the first two.
