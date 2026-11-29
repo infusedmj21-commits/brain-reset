@@ -80,6 +80,13 @@ export async function renderProgressV2(el, rerender) {
     <section class="card stack" aria-label="Attention" id="attention">
       <div class="row-between"><h2>Attention</h2><span class="muted small">Target ${target} min/day</span></div>
       <p class="muted small">Recreational feeds (TikTok, Reels, Shorts…), weekly average from Screen Time. Gaming with friends, rest and intentional research don’t count.</p>
+      ${
+        att.chosen_at
+          ? ''
+          : `<form class="row-between" id="att-start" style="gap:8px"><label class="stack" style="gap:4px;flex:1"><span class="stat-label">Start the ladder at</span>
+              <select class="field" name="stage">${ATTENTION_STAGES.map((m, i) => `<option value="${i}"${i === (att.stage ?? 0) ? ' selected' : ''}>${m} min/day</option>`).join('')}</select></label>
+              <button class="btn secondary" type="submit" style="align-self:flex-end">Set</button></form>`
+      }
       ${recentAtt.length ? `<ul class="att-list">${recentAtt.map((w) => `<li><span>${esc(prettyDate(w.week_start))}</span><span class="num">${attentionAverage(w) == null ? '–' : `${Math.round(attentionAverage(w))} min/day`}</span><span class="muted small">${w.covered_days < 7 ? `partial (${w.covered_days} days)` : 'full week'}</span></li>`).join('')}</ul>` : ''}
       ${
         elig.eligible && ATTENTION_STAGES[(att.stage ?? 0) + 1]
@@ -138,6 +145,12 @@ export async function renderProgressV2(el, rerender) {
     const x = new FormData(e.target);
     await saveAttentionWeek({ week_start: x.get('week_start'), covered_days: Number(x.get('covered_days')), tiktok_minutes: Number(x.get('tiktok')), other_minutes: Number(x.get('other')) || 0, source: x.get('source'), manageable: x.get('manageable') === 'on' });
     toast('Week saved');
+    rerender();
+  });
+  el.querySelector('#att-start')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await setAttentionSetting({ stage: Number(new FormData(e.target).get('stage')), chosen_at: new Date().toISOString() });
+    toast('Starting stage set');
     rerender();
   });
   el.querySelector('#att-step')?.addEventListener('click', async () => {
