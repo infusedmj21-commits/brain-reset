@@ -126,3 +126,11 @@ describe('recovery gap counts planned days only', () => {
     expect(rs2({ date: '2026-12-16', activity, restDays }).stage).toBe('recovery');
   });
 });
+
+import { classifyDay as cd2 } from '../src/logic/capacity.js';
+describe('venue buffers', () => {
+  it('match whatever capitalisation the shift used', () => {
+    const shifts = [{ id: 's', date: '2026-12-15', start: '17:00', end: '22:00', hours: 5, venue: 'bp pulse live' }];
+    expect(cd2(shifts, '2026-12-15', { buffers: { 'BP Pulse Live': 65 } }).leaveBy).toBe('15:55');
+  });
+});

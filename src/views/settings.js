@@ -6,6 +6,7 @@ import { DAILY_TICKS, HABITS, MINIMUM_HABITS, SWITCHABLE, currentRules } from '.
 import { setSwitch } from '../data/switches.js';
 import { getLoadSettings, setLoadSettings } from '../data/dayload.js';
 import { LOAD_DEFAULTS } from '../logic/dayload.js';
+import { aiSettingsHTML, bindAiSettings, bindMissionSettings, missionSettingsHTML } from './settings-v2.js';
 import { createAccount, onSyncStatus, signIn, signOut, syncNow, syncStatus } from '../sync.js';
 
 async function persistenceStatus() {
@@ -90,11 +91,14 @@ export async function renderSettings(el, rerender) {
   const date = today();
   const rules = currentRules();
   const load = await getLoadSettings();
+  const [missionHTML, aiHTML] = await Promise.all([missionSettingsHTML(), aiSettingsHTML()]);
   el.innerHTML = `
     <h1 class="page-title">Settings</h1>
 
     <div class="cols">
       <section>
+        ${missionHTML}
+        ${aiHTML}
         <div class="sec" style="--dot:var(--grape)"><span class="dot"></span><h2>Daily tasks</h2><span class="aside">From today on</span></div>
         <div class="card stack">
           <ul class="switch-list">${SWITCHABLE.map((h) => {
@@ -166,6 +170,8 @@ export async function renderSettings(el, rerender) {
     </div>`;
 
   bindSync(el.querySelector('#sync-card'), rerender);
+  bindMissionSettings(el, rerender);
+  bindAiSettings(el, rerender);
 
 
   el.querySelector('#load-form').addEventListener('submit', async (e) => {

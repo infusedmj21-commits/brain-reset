@@ -86,7 +86,9 @@ export function classifyDay(shifts, date, settings = {}) {
     return { cls: 'constrained', reason: 'Shift times missing, so the day can’t be planned around them', shifts: today, flags: ['missing_times'] };
   }
   for (let i = 1; i < timed.length; i++) if (timed[i].iv.from < timed[i - 1].iv.to) flags.push('overlap');
-  const buffer = (s) => Number(st.buffers?.[s.venue] ?? st.defaultBuffer);
+  const norm = (x) => String(x ?? '').trim().toLowerCase();
+  const byVenue = Object.fromEntries(Object.entries(st.buffers ?? {}).map(([k, v]) => [norm(k), v]));
+  const buffer = (s) => Number(byVenue[norm(s.venue)] ?? st.defaultBuffer);
   const first = timed[0];
   const last = timed[timed.length - 1];
   const leaveBy = fmt(first.iv.from - buffer(first.s));

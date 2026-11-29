@@ -11,6 +11,11 @@ import { applyProposal, missionWeek, workloadProposal } from '../logic/progressi
 import { esc, toast } from '../ui.js';
 import { criteriaList, emblem, pct } from './progress-parts.js';
 import { renderReview as renderLegacyReview } from './review.js';
+import { aiReady, aiReview, decideProposal, latestReview, openProposals } from '../data/ai.js';
+import { setActiveVenture } from '../data/missions.js';
+import { proposalAllowed } from '../logic/ai-contracts.js';
+
+let aiError = null;
 
 const OBSTACLES = [
   ['', 'Nothing in particular'],
@@ -49,6 +54,34 @@ export async function renderWeekly(el, rerender, ctx) {
   const lastIncrease = f.approvals.filter((a) => a.to > a.from).map((a) => a.date).sort().pop();
   const proposal = complete && monday >= addDays(firstV2, 7) ? workloadProposal({ weeks: [w, wk(addDays(monday, -7))], targets: settings.targets, caps: { ...PROPOSAL_CAPS, ...(settings.caps ?? {}) }, lastIncrease, date }) : null;
   const done = Boolean(saved?.completed_at);
+  const aiOn = complete && (await aiReady());
+  const caps = { ...PROPOSAL_CAPS, ...(settings.caps ?? {}) };
+  const bounds = {
+    workload: {
+      'free.build': { current: settings.targets.free.build, min: 10, max: caps.free, step: 15 },
+      'ordinary.build': { current: settings.targets.ordinary.build, min: 10, max: caps.ordinary, step: 15 },
+      'free.spanish': { current: settings.targets.free.spanish, min: 5, max: caps.spanish, step: 5 }
+    },
+    noIncrease: Boolean(settings.fatigue_reported) || (lastIncrease && lastIncrease > addDays(date, -14)),
+    attentionEligible: false
+  };
+  const prevExp = f.experiments.filter((x) => x.status === 'done').sort((a, b) => (b.ended_at ?? '').localeCompare(a.ended_at ?? ''))[0];
+  const att = f.attention.find((a) => a.week_start === monday);
+  const snapshot = {
+    week: monday,
+    phase: venture?.context?.phase ?? null,
+    build: { scheduled: w.build.scheduled, known: w.build.known, met: w.build.met, partial: w.build.partial, unknown: w.build.unknown, minutes: Object.entries(f.buildMin).filter(([d]) => d >= monday && d <= sunday).reduce((t, [, m]) => t + m, 0) },
+    spanish: { scheduled: w.spanish.scheduled, known: w.spanish.known, met: w.spanish.met, partial: w.spanish.partial, unknown: w.spanish.unknown, minutes: Object.entries(f.spanishMin).filter(([d]) => d >= monday && d <= sunday).reduce((t, [, m]) => t + m, 0) },
+    outputs: outs.length,
+    evidence: outs.filter((o) => o.type === 'evidence').length,
+    rank: hist?.rank ?? pic.rank.current,
+    promoted: Boolean(hist?.promoted),
+    attention: att ? { covered_days: att.covered_days, total_min: Number(att.tiktok_minutes ?? 0) + Number(att.other_minutes ?? 0) } : null,
+    fatigue: settings.fatigue_reported ? 'reported' : null,
+    obstacle: saved?.obstacle || null,
+    previous_experiment: prevExp ? { action: prevExp.action, decision: prevExp.decision, result: prevExp.result ?? null } : null
+  };
+  const [aiRec, proposals] = aiOn ? await Promise.all([latestReview(monday), openProposals(monday)]) : [null, []];
 
   const row = (label, x) => `<tr><th scope="row">${label}</th><td class="num">${x.met}/${x.scheduled}</td><td class="num">${x.partial}</td><td class="num">${x.unknown}</td><td class="num">${x.rest}</td></tr>`;
   const why = !hist
@@ -91,6 +124,7 @@ export async function renderWeekly(el, rerender, ctx) {
         : ''
     }
 
+    ${aiOn ? aiSection(aiRec, proposals) : ''}
     ${exp ? `<section class="card stack"><h2>Experiment</h2><p>${esc(exp.action)}</p><p class="muted small">Runs to ${esc(prettyDate(exp.end))}. <a href="#/progress">Record the result in Progress</a> when it ends.</p></section>` : ''}
     ${ready.length ? `<section class="card stack"><h2>Ideas ready to look at</h2><p class="muted small">${ready.map((i) => esc(i.summary)).join(' · ')}</p><a class="btn-mini" href="#/ventures">Decide in Build</a></section>` : ''}
 
@@ -125,6 +159,44 @@ export async function renderWeekly(el, rerender, ctx) {
     toast(complete && !done ? 'Review complete' : 'Saved');
     rerender();
   });
+  el.querySelector('#ai-ask')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = 'Asking…';
+    try {
+      await aiReview(monday, snapshot, bounds);
+      aiError = null;
+    } catch (err) {
+      aiError = err.message;
+    }
+    rerender();
+  });
+  el.querySelectorAll('[data-proposal]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const p = proposals.find((x) => x.id === b.dataset.proposal);
+      if (b.dataset.decision === 'rejected') {
+        await decideProposal(p, 'rejected');
+        return rerender();
+      }
+      // Re-check against the current settings at the moment of applying (proposals go stale).
+      if (!proposalAllowed(p, bounds)) {
+        await decideProposal(p, 'expired');
+        toast('That suggestion is out of date, so it wasn’t applied');
+        return rerender();
+      }
+      if (p.type === 'workload') {
+        const [cls, m] = p.field.split('.');
+        const targets = JSON.parse(JSON.stringify(settings.targets));
+        if (m === 'spanish') for (const c of ['free', 'ordinary', 'late_short']) targets[c].spanish = p.new_value;
+        else targets[cls].build = p.new_value;
+        await setMissionSettings({ targets, level: 'custom' });
+        if (m === 'build') await recordApproval({ cls, from: p.old_value, to: p.new_value });
+      } else if (p.type === 'next_action' && typeof p.new_value === 'string') await setActiveVenture({ next_action: p.new_value.slice(0, 160), next_action_at: new Date().toISOString() });
+      else if (p.type === 'weekly_objective' && typeof p.new_value === 'string') await setObjective({ text: p.new_value.slice(0, 160), venture_id: venture?.id ?? null }, addDays(monday, 7));
+      await decideProposal(p, 'approved');
+      toast('Applied from tomorrow’s plan');
+      rerender();
+    })
+  );
   el.querySelectorAll('[data-accept]').forEach((b) =>
     b.addEventListener('click', async () => {
       const o = proposal.options[Number(b.dataset.accept)];
@@ -142,4 +214,27 @@ export async function renderWeekly(el, rerender, ctx) {
       rerender();
     })
   );
+}
+
+/** The optional AI review: statistics above stay first; this sits after rank and workload. */
+function aiSection(rec, proposals) {
+  if (!rec)
+    return `<section class="card stack ai-review"><h2>AI review (optional)</h2>
+      <p class="muted small">Sends this week’s totals, the obstacle you picked and your last experiment (no money, no names) for a second opinion. One request; the same week isn’t charged twice.</p>
+      ${aiError ? `<p class="warn small">${esc(aiError)}</p>` : ''}
+      <button type="button" class="btn secondary block" id="ai-ask">Ask for a review</button></section>`;
+  const r = rec.review;
+  const label = { workload: 'Workload', next_action: 'Next action', weekly_objective: 'Objective', attention_stage: 'Attention', experiment: 'Experiment', idea_review: 'Idea review', resource: 'Resource' };
+  return `<section class="card stack ai-review"><h2>AI review</h2>
+    <p>${esc(r.summary)}</p>
+    ${r.observations.length ? `<ul class="obs">${r.observations.map((o) => `<li>${esc(o.note)} <span class="muted small">(${esc(o.metric)}: ${esc(String(o.value))})</span></li>`).join('')}</ul>` : ''}
+    ${r.bottleneck ? `<p><b>Bottleneck:</b> ${esc(r.bottleneck)}</p>` : ''}
+    ${r.counterargument ? `<p class="muted small"><b>The case against your current approach:</b> ${esc(r.counterargument)}</p>` : ''}
+    ${r.recommendations.map((x) => `<p>• ${esc(x.text)} <span class="muted small">${esc(x.rationale)}</span></p>`).join('')}
+    ${r.experiment ? `<p class="muted small">Suggested experiment (${r.experiment.days} days): ${esc(r.experiment.action)}. Start it in Progress if you want it.</p>` : ''}
+    ${proposals.map((p) => `<div class="card stack proposal"><p><b>${esc(label[p.type] ?? p.type)}:</b> ${esc(String(p.old_value ?? '–'))} → ${esc(String(p.new_value ?? '–'))}</p><p class="muted small">${esc(p.reason)}</p>
+      <div class="grid2"><button type="button" class="btn secondary" data-proposal="${esc(p.id)}" data-decision="approved">Apply</button><button type="button" class="btn secondary" data-proposal="${esc(p.id)}" data-decision="rejected">No thanks</button></div></div>`).join('')}
+    ${r.uncertainty ? `<p class="muted small">Uncertain: ${esc(r.uncertainty)}</p>` : ''}
+    <p class="muted small">${esc(rec.model)} · ${esc(rec.policy_version)}${rec.dropped ? ` · ${rec.dropped} unsupported claim${rec.dropped === 1 ? '' : 's'} removed by checks` : ''}. Declining anything changes nothing about XP or rank.</p>
+  </section>`;
 }

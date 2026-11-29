@@ -9,8 +9,11 @@ import { GOAL_BASES, PHASES, duplicateOutcome, goalMonths, ideaReady, orderQueue
 import { addDays, prettyDate, today } from '../logic/dates.js';
 import { gbp } from '../logic/money.js';
 import { confirmAction, esc, toast } from '../ui.js';
+import { aiReady, assessOutcome, assessTask, assessmentCurrent, ventureContext } from '../data/ai.js';
+import { live, save } from '../db.js';
 
 let showAll = false;
+const aiNote = {}; // id -> short message from the last AI attempt (this session)
 
 export async function renderBuild(el, rerender) {
   const date = today();
@@ -19,6 +22,9 @@ export async function renderBuild(el, rerender) {
   const [active, tasks, outcomes, ideas, objective, mins, goal, entries, ventures] = await Promise.all([
     getActiveVenture(), listTasks(), listOutcomes(), listIdeas(), getObjective(date), missionMinutes(), getGoal(), goalEntries(), listVentures()
   ]);
+  const aiOn = await aiReady();
+  const aiCtx = aiOn ? ventureContext(v, objective, outcomes.filter((o) => o.venture_id === v.id && !o.deleted), []) : null;
+  const suggestions = aiOn ? new Map((await live('ai_records')).filter((r) => r.kind === 'outcome_assessment').map((r) => [r.ref, r])) : new Map();
   const ctxv = v.context ?? {};
   const queue = orderQueue(tasks, { ventureId: v.id, pinnedId: active.task_id });
   const shown = showAll ? queue : queue.slice(0, 3);
@@ -64,12 +70,13 @@ export async function renderBuild(el, rerender) {
         .map(
           (t) => `<li class="b-task${t.id === active.task_id ? ' pinned' : ''}">
             <div class="b-task-main"><b>${esc(t.title)}</b>
-              <span class="muted small">${[t.essential ? 'Essential' : null, t.deadline ? `due ${esc(prettyDate(t.deadline))}` : null, t.estimate_min ? `~${t.estimate_min} min` : null].filter(Boolean).join(' · ')}</span></div>
+              <span class="muted small">${[t.essential ? 'Essential' : null, t.deadline ? `due ${esc(prettyDate(t.deadline))}` : null, t.estimate_min ? `~${t.estimate_min} min` : null].filter(Boolean).join(' · ')}</span>
+              ${aiOn ? assessLine(t, aiCtx) : ''}</div>
             <div class="b-task-actions">
               <button type="button" class="btn-mini" data-start="${esc(t.id)}">Start</button>
               <button type="button" class="btn-mini" data-state="done" data-task="${esc(t.id)}">Done</button>
               <details class="more"><summary class="btn-mini" aria-label="More for ${esc(t.title)}">⋯</summary>
-                <div class="more-menu"><button type="button" class="link-btn" data-state="blocked" data-task="${esc(t.id)}">Blocked</button><button type="button" class="link-btn" data-state="parked" data-task="${esc(t.id)}">Park</button></div></details>
+                <div class="more-menu"><button type="button" class="link-btn" data-state="blocked" data-task="${esc(t.id)}">Blocked</button><button type="button" class="link-btn" data-state="parked" data-task="${esc(t.id)}">Park</button>${aiOn ? `<button type="button" class="link-btn" data-assess="${esc(t.id)}">${t.assessment ? 'Reassess with AI' : 'Assess with AI'}</button>` : ''}</div></details>
             </div>
           </li>`
         )
@@ -104,7 +111,7 @@ export async function renderBuild(el, rerender) {
     </form>
     <ul class="b-outcomes">${mine
       .slice(0, 8)
-      .map((o) => `<li><span class="pill ${o.type === 'evidence' ? 'pill-known' : 'pill-learning'}">${o.type === 'evidence' ? 'Evidence' : 'Output'}</span><span>${esc(o.summary)}<span class="muted small"> · ${esc(prettyDate(o.date))}</span></span><button type="button" class="link-btn muted small" data-del-outcome="${esc(o.id)}">Remove</button></li>`)
+      .map((o) => `<li><span class="pill ${o.type === 'evidence' ? 'pill-known' : 'pill-learning'}">${o.type === 'evidence' ? 'Evidence' : 'Output'}</span><span>${esc(o.summary)}<span class="muted small"> · ${esc(prettyDate(o.date))}</span></span>${aiOn ? outcomeAi(o, suggestions.get(o.id)) : ''}<button type="button" class="link-btn muted small" data-del-outcome="${esc(o.id)}">Remove</button></li>`)
       .join('')}</ul>
 
     <div class="sec"><h2>Ideas parked</h2><span class="aside">Reviewed after 14 days</span></div>
@@ -205,6 +212,45 @@ export async function renderBuild(el, rerender) {
     toast(c.type === 'evidence' ? 'Evidence recorded' : 'Output recorded');
     rerender();
   });
+  el.querySelectorAll('[data-assess]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const t = tasks.find((x) => x.id === b.dataset.assess);
+      b.disabled = true;
+      b.textContent = 'Assessing…';
+      try {
+        await assessTask(t, aiCtx);
+        delete aiNote[t.id];
+      } catch (e) {
+        aiNote[t.id] = e.message;
+      }
+      rerender();
+    })
+  );
+  el.querySelectorAll('[data-check-outcome]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const o = outcomes.find((x) => x.id === b.dataset.checkOutcome);
+      b.disabled = true;
+      try {
+        await assessOutcome(o, aiCtx);
+        delete aiNote[o.id];
+      } catch (e) {
+        aiNote[o.id] = e.message;
+      }
+      rerender();
+    })
+  );
+  el.querySelectorAll('[data-use-suggestion]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const rec = suggestions.get(b.dataset.useSuggestion);
+      const o = outcomes.find((x) => x.id === b.dataset.useSuggestion);
+      const cls = rec.suggestion.classification;
+      if (cls === 'none') {
+        if (confirmAction('The check suggests this isn’t an outcome yet. Remove it? (You decide; nothing changes otherwise.)')) await removeOutcome(o.id);
+      } else await save('venture_outcomes', { ...o, type: cls === 'external_evidence' ? 'evidence' : 'output', classified_by: 'owner', classified_at: new Date().toISOString() });
+      await save('ai_records', { ...rec, confirmed: cls, confirmed_at: new Date().toISOString() });
+      rerender();
+    })
+  );
   el.querySelectorAll('[data-del-outcome]').forEach((b) =>
     b.addEventListener('click', async () => {
       if (!confirmAction('Remove this outcome?')) return;
@@ -285,4 +331,23 @@ async function renderChooser(el, rerender) {
       rerender();
     })
   );
+}
+
+/** One quiet line under a task: the code-computed score from the last assessment, or what's missing. */
+function assessLine(t, ctx) {
+  if (aiNote[t.id]) return `<span class="warn small">${esc(aiNote[t.id])}</span>`;
+  const a = t.assessment;
+  if (!a) return '';
+  const stale = !assessmentCurrent(t, ctx) ? ' · out of date (context changed)' : '';
+  if (a.state === 'needs_context') return `<span class="muted small">Needs context${stale}</span>`;
+  return `<span class="muted small">AI: ${a.display}${a.confidence === 'low' ? ' (low confidence)' : ''} · ${esc(a.band ?? '')}${stale}</span>`;
+}
+
+const CLASS_LABEL = { none: 'Not an outcome yet', meaningful_output: 'Output', external_evidence: 'External evidence' };
+function outcomeAi(o, rec) {
+  if (aiNote[o.id]) return `<span class="warn small">${esc(aiNote[o.id])}</span>`;
+  if (!rec) return `<button type="button" class="link-btn muted small" data-check-outcome="${esc(o.id)}">Check</button>`;
+  if (rec.confirmed) return '';
+  const s = rec.suggestion;
+  return `<span class="ai-sugg small"><b>${esc(CLASS_LABEL[s.classification])}?</b> ${esc(s.reason)}${s.duplicate_suspected ? ' Looks like a repeat.' : ''} <button type="button" class="link-btn" data-use-suggestion="${esc(o.id)}">Use this</button></span>`;
 }
