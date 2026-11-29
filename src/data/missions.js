@@ -2,7 +2,7 @@
 // motivation self-reports and the Build next action. All through save()/live() so it syncs.
 import { db, getRow, live, save } from '../db.js';
 import { MISSION_DEFAULTS, classifyDay, recoveryState } from '../logic/capacity.js';
-import { addDays, today as todayISO } from '../logic/dates.js';
+import { addDays, today as todayISO, weekStart } from '../logic/dates.js';
 import { adjustPlan, buildPlan, isScheduled, missionStatus } from '../logic/plan.js';
 import { MISSION_TYPES, minutesByDate } from '../logic/sessions.js';
 
@@ -93,10 +93,28 @@ export async function ensurePlan(date = todayISO(), database = db) {
   const [settings, shifts, existing, picture] = await Promise.all([getMissionSettings(database), live('shifts', database), getPlan(date, database), activityPicture(database)]);
   const day = classifyDay(shifts, date, settings);
   const recovery = recoveryState({ date, activity: picture.activity, both: picture.both, met: picture.met, restDays: picture.restDays });
-  if (existing) return { plan: existing, day, recovery, settings, picture };
-  const plan = buildPlan({ date, day, settings, recovery: recovery.stage });
-  await save('mission_plans', plan, database);
+  let plan = existing;
+  // A tentative plan (laid out earlier in the week) is rebuilt fresh on its own day, before any work.
+  if (!plan || (plan.tentative && !plan.work_started)) {
+    plan = buildPlan({ date, day, settings, recovery: recovery.stage });
+    await save('mission_plans', existing ? { ...existing, ...plan, tentative: false } : plan, database);
+  }
+  await layOutWeek(date, shifts, settings, database);
   return { plan, day, recovery, settings, picture };
+}
+
+/**
+ * Tentative plans for the rest of this ISO week (spec §4.2: "generate tentative weekly schedule
+ * prospectively so absence does not magically remove days"). Never touches past days.
+ */
+async function layOutWeek(date, shifts, settings, database) {
+  const monday = weekStart(date);
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(monday, i);
+    if (d <= date) continue;
+    if (await getPlan(d, database)) continue;
+    await save('mission_plans', { ...buildPlan({ date: d, day: classifyDay(shifts, d, settings), settings }), tentative: true }, database);
+  }
 }
 
 /** Change today's plan, keeping an append-only record of the change. */

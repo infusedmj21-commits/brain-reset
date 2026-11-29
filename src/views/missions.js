@@ -1,7 +1,11 @@
 // Today (spec §8.4): the two missions, today's capacity, and one tap to start. No dashboard,
 // no backlog, no red failure states. Recovery replaces the extras when it's needed.
+import { live } from '../db.js';
 import { listShifts } from '../data/money.js';
-import { MOTIVATION, changePlan, ensurePlan, getActiveVenture, getMotivation, missionMinutes, setMotivation } from '../data/missions.js';
+import { MOTIVATION, changePlan, ensurePlan, getActiveVenture, getMotivation, getMissionSettings, missionMinutes, setActiveVenture, setMissionSettings, setMotivation } from '../data/missions.js';
+import { getCloseout, recordApproval, saveCloseout } from '../data/progress.js';
+import { ELIGIBLE_TARGETS } from '../logic/capacity.js';
+import { eligibleOffer } from '../logic/progression.js';
 import { openSession } from '../data/sessions.js';
 import { shiftsToConfirm } from '../data/tasks.js';
 import { DAY_CLASSES } from '../logic/capacity.js';
@@ -14,15 +18,19 @@ let dismissedRecovery = null; // date the Recovery panel was dismissed on (this 
 
 export async function renderMissions(el, rerender) {
   const date = today();
-  const { plan, day, recovery } = await ensurePlan(date);
-  const [mins, venture, motivation, openBuild, openSpanish, shifts] = await Promise.all([
+  const { plan, day, recovery, picture } = await ensurePlan(date);
+  const [mins, venture, motivation, openBuild, openSpanish, shifts, settings, closeout, plans] = await Promise.all([
     missionMinutes(),
     getActiveVenture(),
     getMotivation(date),
     openSession('build'),
     openSession('spanish'),
-    listShifts()
+    listShifts(),
+    getMissionSettings(),
+    getCloseout(date),
+    live('mission_plans')
   ]);
+  const offer = eligibleOffer({ settings, date, plans: new Map(plans.map((p) => [p.date, p])), activity: picture.activity, fatigue: settings.fatigue_reported });
   const done = { build: mins.build[date] ?? 0, spanish: mins.spanish[date] ?? 0 };
   const status = { build: missionStatus(plan, 'build', done.build), spanish: missionStatus(plan, 'spanish', done.spanish) };
   const scheduledCount = ['build', 'spanish'].filter((m) => isScheduled(plan, m)).length;
@@ -103,6 +111,32 @@ export async function renderMissions(el, rerender) {
           </section>`
         : ''
     }
+    ${
+      offer
+        ? `<section class="card stack proposal" aria-label="Step up">
+            <h2>Ready for a bit more?</h2>
+            <p class="muted small">You did something on ${offer.days} of your first 7 planned days. The next preset: Build ${ELIGIBLE_TARGETS.free.build} min on free days, ${ELIGIBLE_TARGETS.ordinary.build} on shift days; Spanish ${ELIGIBLE_TARGETS.free.spanish}. Starts tomorrow.</p>
+            <div class="grid2"><button type="button" class="btn" id="offer-yes">Yes, step up</button><button type="button" class="btn secondary" id="offer-no">Not yet</button></div>
+            <button type="button" class="btn-mini" id="offer-tired">I’ve been more tired than usual</button>
+          </section>`
+        : ''
+    }
+    ${
+      done.build + done.spanish > 0 || closeout || (new Date().getHours() >= 18 && scheduledCount > metCount)
+        ? `<details class="closeout card">
+            <summary>${closeout ? 'Day closed ✓' : 'Close the day (optional, 30 seconds)'}</summary>
+            <form class="stack" id="closeout" autocomplete="off" style="margin-top:10px">
+              <input class="field" name="moved" maxlength="200" value="${esc(closeout?.moved ?? '')}" placeholder="What moved forward?" aria-label="What moved forward">
+              <input class="field" name="next" maxlength="160" value="${esc(closeout?.next ?? venture.next_action ?? '')}" placeholder="Next Build action" aria-label="Next Build action">
+              ${['build', 'spanish']
+                .filter((m) => isScheduled(plan, m) && done[m] === 0)
+                .map((m) => `<label class="check-row"><input type="checkbox" name="nm-${m}"${closeout?.status?.[m] === 'not_met' ? ' checked' : ''}> <span>${m === 'build' ? 'Build' : 'Spanish'} didn’t happen today (so the week has a record, not a gap)</span></label>`)
+                .join('')}
+              <button class="btn secondary block" type="submit">Save</button>
+            </form>
+          </details>`
+        : ''
+    }
     ${await progressLine()}
     ${toConfirm ? `<a class="life-line" href="#/tasks">Life: ${toConfirm} shift${toConfirm === 1 ? '' : 's'} to confirm <span aria-hidden="true">›</span></a>` : ''}`;
 
@@ -131,11 +165,38 @@ export async function renderMissions(el, rerender) {
       rerender();
     })
   );
+  el.querySelector('#offer-yes')?.addEventListener('click', async () => {
+    const targets = { ...settings.targets };
+    for (const c of Object.keys(ELIGIBLE_TARGETS)) targets[c] = { ...ELIGIBLE_TARGETS[c] };
+    await setMissionSettings({ targets, level: 'eligible', level_changed_at: new Date().toISOString() });
+    for (const c of ['free', 'ordinary']) if (targets[c].build !== settings.targets[c].build) await recordApproval({ cls: c, from: settings.targets[c].build, to: targets[c].build });
+    toast('New targets start tomorrow');
+    rerender();
+  });
+  el.querySelector('#offer-no')?.addEventListener('click', async () => {
+    await setMissionSettings({ offer_declined: date });
+    rerender();
+  });
+  el.querySelector('#offer-tired')?.addEventListener('click', async () => {
+    await setMissionSettings({ fatigue_reported: date });
+    toast('Keeping the lighter targets');
+    rerender();
+  });
+  el.querySelector('#closeout')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const x = new FormData(e.target);
+    const next = x.get('next').toString().trim();
+    const status = {};
+    for (const m of ['build', 'spanish']) if (e.target.querySelector(`[name="nm-${m}"]`)) status[m] = x.get(`nm-${m}`) === 'on' ? 'not_met' : null;
+    await saveCloseout(date, { moved: x.get('moved').toString().trim(), next, status });
+    if (next && next !== venture.next_action) await setActiveVenture({ next_action: next, next_action_at: new Date().toISOString() });
+    toast('Day closed');
+    rerender();
+  });
   el.querySelector('[data-next]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = new FormData(e.target).get('next')?.toString().trim();
     if (!text) return;
-    const { setActiveVenture } = await import('../data/missions.js');
     await setActiveVenture({ next_action: text, next_action_at: new Date().toISOString() });
     rerender();
   });

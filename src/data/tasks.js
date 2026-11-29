@@ -72,7 +72,19 @@ export async function openTasks(database = db) {
   }
 
   const week = reviewWeek(date, weekStart);
-  if (first && first <= week.end && !(await getCheckin(week.id, database))) {
+  const v2 = (await getRow('checkins', 'setting:missions', database))?.values?.activation;
+  const lastMonday = addDays(weekStart(date), -7);
+  if (v2 && lastMonday >= weekStart(v2)) {
+    const r = await getRow('checkins', `review_v2:${lastMonday}`, database);
+    if (!r?.values?.completed_at) {
+      tasks.push({
+        kind: 'link', id: 'review', href: `#/review/${lastMonday}`,
+        title: `Review last week (${short(lastMonday)} – ${short(addDays(lastMonday, 6))})`,
+        detail: 'Your numbers and rank first, then three short questions. 5 minutes.',
+        why: 'It shows why rank moved or didn’t, and sets one change for the week ahead.'
+      });
+    }
+  } else if (first && first <= week.end && !(await getCheckin(week.id, database))) {
     const worked = liveShifts.filter((x) => x.date >= week.start && x.date <= week.end).length;
     tasks.push({
       kind: 'link', id: 'review', href: '#/review',

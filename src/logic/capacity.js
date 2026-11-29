@@ -127,14 +127,15 @@ export function targetsFor(cls, settings = {}) {
  * restDays: Set of planned-rest dates.
  */
 export function recoveryState({ date, activity, both = new Set(), met = new Set(), restDays = new Set(), lookback = 60 }) {
+  // The gap is counted in planned (non-rest) days: a rest weekend plus one missed day isn't a gap of 3.
   let gap = 0;
+  let span = 0;
   let d = addDays(date, -1);
-  let restOnly = true;
   for (let i = 0; i < lookback && !activity.has(d); i++, d = addDays(d, -1)) {
-    gap += 1;
-    if (!restDays.has(d)) restOnly = false;
+    span += 1;
+    if (!restDays.has(d)) gap += 1;
   }
-  if (gap >= 2 && !restOnly) return { stage: 'recovery', gap, reason: `${gap >= lookback ? 'A while' : `${gap} days`} since your last session` };
+  if (gap >= 2) return { stage: 'recovery', gap, reason: `${span >= lookback ? 'A while' : `${span} days`} since your last session` };
   // Since the most recent gap of 2+ days: how many return days so far?
   const since = [];
   let quiet = 0;
