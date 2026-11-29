@@ -26,8 +26,8 @@ export function resolveTheme(pref = getThemePref()) {
 
 export function applyTheme() {
   // Artemis has one look now: warm glass. No dark version.
-  document.documentElement.dataset.theme = 'glass';
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', '#B28570'));
+  document.documentElement.dataset.theme = 'artemis';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', '#101418'));
 }
 
 export function setThemePref(pref) {

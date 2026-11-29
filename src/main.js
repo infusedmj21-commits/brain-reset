@@ -3,9 +3,8 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
-import '@fontsource/instrument-serif/latin-400-italic.css';
 import './styles.css';
-import './glass.css';
+import './artemis.css';
 import { animatePage, startEntrance } from './motion.js';
 import { applyTheme, getName } from './theme.js';
 import { registerSW } from 'virtual:pwa-register';
@@ -26,6 +25,8 @@ import { renderPalace } from './views/palace.js';
 import { renderUnprompted } from './views/unprompted.js';
 import { renderSprint } from './views/sprint.js';
 import { renderCards } from './views/cards.js';
+import { renderSpanish } from './views/spanish.js';
+import { renderLife } from './views/life.js';
 import { onSyncStatus, setOnRemoteChange, startSync, syncStatus } from './sync.js';
 
 const routes = {
@@ -41,8 +42,22 @@ const routes = {
   sprint: renderSprint,
   progress: renderProgress,
   cards: renderCards,
+  spanish: renderSpanish,
+  life: renderLife,
   settings: renderSettings
 };
+
+// Which of the five tabs a route belongs to (spec §8.2). Old routes keep working and light
+// up the tab their content now lives under.
+const LIFE_ROUTES = ['life', 'money', 'health', 'tasks', 'settings', 'today', 'sprint', 'palace', 'unprompted'];
+function tabFor(route, params) {
+  if (route === 'ventures') return 'ventures';
+  if (route === 'spanish') return 'spanish';
+  if (route === 'cards') return params[1] === 'es' ? 'spanish' : 'life';
+  if (route === 'progress' || route === 'review') return 'progress';
+  if (LIFE_ROUTES.includes(route)) return 'life';
+  return 'home';
+}
 
 const view = document.getElementById('view');
 
@@ -66,25 +81,29 @@ async function render() {
   const [name = 'home', ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const route = routes[name] ? name : 'home';
   const ctx = { params, onCleanup: (fn) => cleanups.push(fn) };
-  // Brain Reset's screens live under the Reset tab; Settings sits beside To do under Tasks.
-  const RESET = ['today', 'sprint', 'palace', 'unprompted', 'progress', 'cards'];
-  const tab = RESET.includes(route) ? 'today' : route === 'settings' ? 'tasks' : route === 'review' ? 'home' : route;
-  // Phone tab bar: slide the pill under the active tab (Settings lives under Tasks there).
+  const tab = tabFor(route, params);
+  // Phone tab bar: slide the pill under the active tab.
   const phoneTabs = [...document.querySelectorAll('.tabbar a:not(.side-only)')];
   const idx = phoneTabs.findIndex((x) => x.dataset.tab === tab);
   document.querySelector('.tabbar').style.setProperty('--i', String(Math.max(0, idx)));
+  // Desktop shortcuts (Money, Health, Inbox, Settings) light up themselves; the five tabs use tabFor.
   document.querySelectorAll('.tabbar a').forEach((a) => {
-    if (a.dataset.tab === tab || (a.dataset.tab === 'settings' && route === 'settings')) a.setAttribute('aria-current', 'page');
+    const own = a.classList.contains('side-only') ? a.dataset.tab === route : a.dataset.tab === tab;
+    if (own) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  const COGNITIVE = [['today', 'Checklist'], ['sprint', 'Sprint'], ['palace', 'Palace'], ['unprompted', 'Unprompted']];
   const SUBNAVS = {
-    today: [['today', 'Today'], ['cards', 'Cards'], ['palace', 'Palace'], ['unprompted', 'Unprompted'], ['progress', 'Progress']],
-    tasks: [['tasks', 'To do'], ['settings', 'Settings']],
-    money: [['money', 'Overview'], ['money/insights', 'Insights'], ['money/tax', 'Tax']]
+    money: [['money', 'Overview'], ['money/insights', 'Insights'], ['money/tax', 'Tax']],
+    today: COGNITIVE,
+    palace: COGNITIVE,
+    unprompted: COGNITIVE,
+    progress: [['progress', 'Progress'], ['review', 'Weekly review']],
+    review: [['progress', 'Progress'], ['review', 'Weekly review']]
   };
   const path = [name, ...params].join('/');
   const subnav = document.getElementById('subnav');
-  const items = route === 'sprint' ? null : SUBNAVS[tab];
+  const items = route === 'sprint' ? null : SUBNAVS[route];
   subnav.hidden = !items;
   subnav.innerHTML = (items ?? [])
     .map(([r, label]) => `<a href="#/${r}"${r === path || (r === route && !items.some(([x]) => x === path)) ? ' aria-current="page"' : ''}>${label}</a>`)
@@ -161,7 +180,7 @@ function updateBadge() {
       const b = document.getElementById('task-badge');
       b.hidden = !n;
       b.textContent = n > 9 ? '9+' : String(n);
-      document.querySelector('[data-tab="tasks"]').setAttribute('aria-label', n ? `Tasks, ${n} to do` : 'Tasks');
+      document.querySelector('[data-tab="life"]').setAttribute('aria-label', n ? `Life, ${n} admin item${n === 1 ? '' : 's'}` : 'Life');
     })
     .catch(() => {});
 }
@@ -224,7 +243,7 @@ Promise.allSettled([seedVentures(), seedRoles(), seedHealth()]).finally(render);
 // Only list-style screens redraw; a sprint round or timed session is never interrupted.
 setOnRemoteChange(() => {
   const route = location.hash.replace(/^#\/?/, '').split('/')[0] || 'home';
-  if (!['home', 'ventures', 'money', 'tasks', 'today', 'progress', 'settings'].includes(route)) {
+  if (!['home', 'ventures', 'money', 'tasks', 'today', 'progress', 'settings', 'life'].includes(route)) {
     updateBadge();
     return;
   }
