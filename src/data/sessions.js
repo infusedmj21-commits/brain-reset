@@ -30,8 +30,8 @@ export const resume = (s, database = db) => save(tableOf(s), resumeSession(s), d
 export const cancel = (s, database = db) => save(tableOf(s), cancelSession(s), database);
 
 /** Finish, then carry the next action forward so the next session has an entry point. */
-export async function finish(s, { confirmedMinutes = null, activity_type, result, next_action } = {}, database = db) {
-  const done = finishSession(s, { confirmedMinutes, activity_type: activity_type ?? s.activity_type ?? null, result: result || null, next_action: next_action || null });
+export async function finish(s, { confirmedMinutes = null, activity_type, result, next_action, ...extra } = {}, database = db) {
+  const done = finishSession(s, { confirmedMinutes, activity_type: activity_type ?? s.activity_type ?? null, result: result || null, next_action: next_action || null, ...extra });
   await save(tableOf(s), done, database);
   if (s.kind === 'build' && next_action) await setActiveVenture({ next_action, next_action_at: done.ended_at }, database);
   return done;

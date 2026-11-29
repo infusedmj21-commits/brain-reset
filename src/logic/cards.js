@@ -275,3 +275,44 @@ export function noteStatus(noteDefs, byId, struggling) {
   const known = rows.length === noteDefs.length && cards.every((c) => c.state === State.Review && c.last_review && (c.due - c.last_review) / 86400000 >= KNOWN_DAYS);
   return known ? { key: 'known', label: 'Known', nextDue } : { key: 'learning', label: 'Learning', nextDue };
 }
+
+// ---- V2: the Spanish mission budget (spec §10.4) ----
+/** Speaking/listening share of a day's Spanish target, in minutes. */
+export function oralSubgoal(target) {
+  if (!target) return 0;
+  if (target >= 25) return 10;
+  if (target >= 10) return 3;
+  return 0;
+}
+
+/**
+ * Fit new Spanish cards inside today's mission time. The plan's budget and backlog win over
+ * the adaptive minimum of 5: Recovery, long, constrained and rest days get no new cards, and if
+ * due reviews already fill the card minutes, new = 0. Never negative; reviews stay due as FSRS says.
+ */
+export function missionBudget(adaptive, { plan, reviewsDue = 0, learningDue = 0, doneToday = 0 }) {
+  if (!plan) return adaptive;
+  const target = plan.effective_targets?.spanish ?? null;
+  const reviewSecs = (reviewsDue + learningDue) * SECONDS_PER_REVIEW;
+  const finish = (count, reason, extra = {}) => ({
+    ...adaptive,
+    count,
+    total: count + doneToday,
+    reasons: [reason],
+    estMinutes: Math.ceil((reviewSecs + count * SECONDS_PER_NEW) / 60),
+    oral: oralSubgoal(target),
+    ...extra
+  });
+  if (['recovery', 'long', 'constrained', 'rest'].includes(plan.mode) || plan.reduced) {
+    return finish(0, plan.mode === 'recovery' ? 'Recovery day: reviews only, no new cards' : 'Light day: reviews only, no new cards');
+  }
+  if (!target) return finish(0, 'Spanish isn’t scheduled today: reviews only');
+  const cardMinutes = target - oralSubgoal(target);
+  const left = cardMinutes * 60 - reviewSecs - doneToday * SECONDS_PER_NEW; // new cards already seen today used time too
+  if (left <= 0) return finish(0, doneToday ? `today’s ${cardMinutes} card minutes are used` : `due reviews fill today’s ${cardMinutes} card minutes, so no new cards`);
+  const fits = Math.floor(left / SECONDS_PER_NEW);
+  const total = Math.min(adaptive.total, doneToday + fits);
+  const count = Math.max(0, total - doneToday);
+  const capped = count < adaptive.count;
+  return finish(count, capped ? `${count} new to fit today’s ${cardMinutes} card minutes` : adaptive.reasons.join(', '), { budgetMinutes: cardMinutes });
+}

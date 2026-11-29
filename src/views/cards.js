@@ -1,10 +1,12 @@
 import { DECKS, deckById, importDeck, loadImportedDecks } from '../decks/index.js';
 import { answerCard, clearFlag, getCardSettings, getDayLog, listFlags, listReviews, listStates, logCardsDay, placeNotes, setFlag, setNewPerDay, undoAnswer } from '../data/cards.js';
 import { deckExtras, renderBrowse, renderPractice, setPracticePreset } from './cards-tools.js';
+import { getPlan } from '../data/missions.js';
+import { openSession } from '../data/sessions.js';
 import { loadDay } from '../data/dayload.js';
 import { pictogram, play } from '../data/media.js';
 import {
-  CARD_TYPES, Rating, adaptiveNew, introducible, cardsFromDeck, checkTyped, dueSummary, forecast, forgetRate, intervalLabel, deckSettled, parseCloze, preview, stageGate, toFsrs, SECONDS_PER_NEW, SECONDS_PER_REVIEW
+  CARD_TYPES, Rating, adaptiveNew, introducible, cardsFromDeck, checkTyped, dueSummary, forecast, forgetRate, intervalLabel, deckSettled, missionBudget, parseCloze, preview, stageGate, toFsrs, SECONDS_PER_NEW, SECONDS_PER_REVIEW
 } from '../logic/cards.js';
 import { TIERS } from '../logic/dayload.js';
 import { today } from '../logic/dates.js';
@@ -84,7 +86,14 @@ async function planFor(deck, date, now, day) {
   const plan =
     deck.newPerDay != null
       ? fixed(perDay)
-      : adaptiveNew({ tier: day.tier, reviewsDue: due.reviews.length, learningDue: due.learning.length, rate: rate.rate, available: due.fresh.length, doneToday });
+      : deck.id === 'es'
+        ? missionBudget(adaptiveNew({ tier: day.tier, reviewsDue: due.reviews.length, learningDue: due.learning.length, rate: rate.rate, available: due.fresh.length, doneToday }), {
+            plan: await getPlan(date),
+            reviewsDue: due.reviews.length,
+            learningDue: due.learning.length,
+            doneToday
+          })
+        : adaptiveNew({ tier: day.tier, reviewsDue: due.reviews.length, learningDue: due.learning.length, rate: rate.rate, available: due.fresh.length, doneToday });
   const w = gate.waiting;
   if (w && !unlocked.length && plan.count === 0 && w.total) {
     plan.reasons = [`stage ${w.stage} opens once ${w.need} of stage ${w.prev}’s ${w.total} cards are settled (next review a week or more away). ${w.settled} so far`];
@@ -120,8 +129,8 @@ export async function renderCards(el, rerender, ctx) {
   const reviewsToday = plans.reduce((t, p) => t + p.reviews.filter((r) => r.date === date).length, 0);
 
   el.innerHTML = `
-    <div class="eyebrow">${esc(TIERS[day.tier].label)} · ${esc(day.why)}</div>
-    <h1 class="page-title">${ctx?.only ? 'Spanish' : 'Other study'}</h1>
+    ${ctx?.embedded ? '' : `<div class="eyebrow">${esc(TIERS[day.tier].label)} · ${esc(day.why)}</div>
+    <h1 class="page-title">${ctx?.only ? 'Spanish' : 'Other study'}</h1>`}
     ${
       !shown.length
         ? '<div class="empty-hint" style="margin-top:18px">No decks here yet. Import one below.</div>'
@@ -330,10 +339,12 @@ function nextCard() {
 }
 
 async function renderStudy(el, rerender, deck) {
+  const spanishSession = deck.id === 'es' ? await openSession('spanish') : null;
   if (!session || session.deckId !== deck.id || session.date !== today()) await startSession(deck);
   if (!session.current) session.current = { def: nextCard(), shownAt: Date.now(), revealed: false, typed: null };
   const cur = session.current;
-  if (!cur.def) return renderDone(el, deck);
+  const back = deck.id === 'es' ? (spanishSession ? '#/spanish/session' : '#/spanish') : '#/cards';
+  if (!cur.def) return renderDone(el, deck, back, Boolean(spanishSession));
 
   const def = cur.def;
   const n = def.note;
@@ -343,8 +354,9 @@ async function renderStudy(el, rerender, deck) {
   const opts = preview(row, now);
 
   el.innerHTML = `
+    ${spanishSession ? '<a class="sp-banner" href="#/spanish/session">Spanish session running · back to it when you’re done with cards</a>' : ''}
     <div class="study-top">
-      <a class="back" href="#/cards">← Cards</a>
+      <a class="back" href="${back}">← ${deck.id === 'es' ? 'Spanish' : 'Cards'}</a>
       <span class="muted small num">${session.done} done · ${left} left</span>
       <span class="study-tools">
         ${session.history.length ? '<button type="button" class="btn-mini" id="undo" title="Undo last answer (Z)">Undo</button>' : ''}
@@ -537,7 +549,7 @@ async function undo(rerender) {
   rerender();
 }
 
-function renderDone(el, deck) {
+function renderDone(el, deck, back = '#/cards', inSession = false) {
   const mins = Math.max(1, Math.round((Date.now() - session.started) / 60000));
   logCardsDay(session.date, { minutes_before_session: null });
   const first = [...session.firstTry.values()];
@@ -548,7 +560,7 @@ function renderDone(el, deck) {
   const names = [...new Set(missed.map(label))];
   if (missed.length) setPracticePreset(deck.id, missed.map((d) => d.id), 'Missed this session');
   el.innerHTML = `
-    <a class="back" href="#/cards">← Cards</a>
+    <a class="back" href="${back}">← Back</a>
     <div class="card stack done-card" style="margin-top:16px;text-align:center">
       <span class="chipico" style="margin:0 auto">${ICONS.trophy}</span>
       <h2 style="margin:0">${session.done ? 'Done for now' : 'Nothing due right now'}</h2>
@@ -568,7 +580,7 @@ function renderDone(el, deck) {
             <a class="btn block" href="#/cards/practice/${esc(deck.id)}">Practise these ${missed.length}</a>`
           : ''
       }
-      <a class="btn ${names.length ? 'secondary ' : ''}block" href="#/cards">Back to Cards</a>
+      <a class="btn ${names.length ? 'secondary ' : ''}block" href="${back}">${inSession ? 'Back to the Spanish session' : 'Back'}</a>
     </div>`;
   if (session.done) toast(`${deck.name}: ${session.done} cards`);
   session = null;

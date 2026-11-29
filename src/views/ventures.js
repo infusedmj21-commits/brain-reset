@@ -15,7 +15,7 @@ function trendText(entry) {
 const ratingsOf = (s) => (s ? { impact: s.impact, urgency: s.urgency, effort: s.effort } : {});
 
 export async function renderVentures(el, rerender, ctx) {
-  if (ctx.params[0]) return renderVenture(el, rerender, decodeURIComponent(ctx.params[0]));
+  if (ctx.params[0] && ctx.params[0] !== 'all') return renderVenture(el, rerender, decodeURIComponent(ctx.params[0]));
 
   const date = today();
   const [ventures, scores, tasks] = await Promise.all([listVentures(), listScores(), listTasks()]);

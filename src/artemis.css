@@ -993,3 +993,32 @@ em, i, .serif { font-family: var(--body); }
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check-row input { width: 20px; height: 20px; }
 .link-btn { background: none; border: 0; padding: 8px; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- V2 Spanish ---------- */
+.sp-banner { display: block; margin: 0 0 10px; padding: 10px 14px; border-radius: 10px; background: #1B2740; border: 1px solid #34507E; color: var(--spanish); text-decoration: none; font-size: 14px; }
+.sp-oral, .sp-steps { max-width: 720px; margin-top: 12px; }
+.sp-steps { text-align: left; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-raised); cursor: pointer; }
+.seg label:has(input:checked) { border-color: var(--accent); }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* ---------- V2 Build ---------- */
+.b-objective, .b-next, .b-add, .b-more { max-width: 720px; margin-top: 12px; }
+.b-objective h2, .b-next h2 { margin: 0; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.b-obj-text { margin: 0; font-size: 18px; font-weight: 600; }
+.b-queue, .b-outcomes, .b-ideas, .goal-months { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; max-width: 720px; }
+.b-task { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.b-task.pinned { border-color: var(--accent); }
+.b-task-main { display: grid; gap: 2px; min-width: 0; }
+.b-task-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.more { position: relative; }
+.more > summary { list-style: none; }
+.more > summary::-webkit-details-marker { display: none; }
+.more-menu { position: absolute; right: 0; top: 40px; z-index: 5; display: grid; gap: 4px; padding: 8px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 10px; min-width: 120px; }
+.b-outcomes li, .b-ideas li { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.b-outcomes li > span:nth-child(2) { flex: 1; }
+.b-idea-actions { display: flex; gap: 6px; flex: none; }
+.goal-months li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pick-venture { width: 100%; text-align: left; font: inherit; color: var(--text); cursor: pointer; padding: 14px 16px; }
+.tiles.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 720px; }
