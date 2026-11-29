@@ -945,3 +945,51 @@ em, i, .serif { font-family: var(--body); }
 @media (hover: hover) {
   .lift:hover, .tile:hover, .stat-card:hover, .vrow.card:hover, a.card:hover, .mission:hover, .btn:hover, .icon-btn:hover { transform: none !important; box-shadow: none !important; }
 }
+
+/* ---------- V2 Today ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.today-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; max-width: 720px; }
+.today-head .page-title { margin: 2px 0 0; }
+.capacity { max-width: 720px; margin: 10px 0 16px; }
+.capacity > summary { list-style: none; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; min-height: 44px; }
+.capacity > summary::-webkit-details-marker { display: none; }
+.cap-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--line); font-size: 14px; color: var(--text); }
+.cap-body { display: grid; gap: 10px; padding: 4px 0 8px; }
+.cap-modes, .mot-row, .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.cap-modes .chip, .mot-row .chip, .preset-row .chip { min-height: 40px; padding: 0 12px; border-radius: 8px; font-size: 14px; }
+.warn, .warn-card p { color: var(--warning); }
+.warn-card { border-color: #5A4A2A !important; }
+.mission-head { display: flex; align-items: baseline; justify-content: space-between; max-width: 720px; margin: 8px 0 10px; }
+.mission-head h2 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.missions { display: grid; gap: 12px; max-width: 720px; }
+.mission-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+.m-head { display: flex; align-items: baseline; justify-content: space-between; }
+.m-name { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.m-spanish .m-name { color: var(--spanish); }
+.m-count { font-size: 15px; color: var(--muted); }
+.m-action { margin: 0; font-size: clamp(18px, 4.6vw, 22px); line-height: 1.3; font-weight: 600; color: var(--text); overflow-wrap: break-word; }
+.m-bar { height: 4px; border-radius: 4px; background: var(--surface-raised); overflow: hidden; }
+.m-bar i { display: block; height: 100%; background: var(--accent); }
+.m-spanish .m-bar i { background: var(--spanish); }
+.m-spanish .btn:not(.secondary) { background: var(--spanish) !important; border-color: var(--spanish) !important; color: var(--on-spanish) !important; }
+.st-met .m-count { color: var(--accent); }
+.m-spanish.st-met .m-count { color: var(--spanish); }
+.recovery { max-width: 720px; margin-bottom: 16px; display: grid; gap: 10px; }
+.recovery h2 { margin: 0; }
+.rec-actions { display: grid; gap: 8px; }
+.motivation { max-width: 720px; margin: 16px 0 0; display: grid; gap: 8px; }
+.life-line { display: flex; justify-content: space-between; max-width: 720px; margin-top: 16px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; font-size: 15px; }
+.next-form .field { width: 100%; }
+
+/* ---------- V2 Focus ---------- */
+.focus-wrap { max-width: 560px; margin: 0 auto; display: grid; gap: 14px; text-align: center; padding-top: 12px; }
+.focus-action { font-size: clamp(22px, 5.4vw, 28px); line-height: 1.25; margin: 0; overflow-wrap: break-word; }
+.focus-clock { font-size: clamp(56px, 18vw, 88px); font-weight: 600; letter-spacing: -0.02em; line-height: 1; color: var(--text); }
+.focus-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.finish-form { text-align: left; }
+.focus-start, .manual-log { max-width: 560px; }
+.manual-log { margin-top: 12px; padding: 14px 16px; }
+.manual-log summary { cursor: pointer; color: var(--muted); }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check-row input { width: 20px; height: 20px; }
+.link-btn { background: none; border: 0; padding: 8px; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
