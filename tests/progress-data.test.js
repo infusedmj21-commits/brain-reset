@@ -50,3 +50,19 @@ describe('progress picture from the database', () => {
     expect(f.explicit['2026-12-14']).toEqual({ spanish: 'not_met' });
   });
 });
+
+import { exportAll, importAll } from '../src/db.js';
+describe('backup covers V2 data', () => {
+  it('exports and re-imports the new tables', async () => {
+    const a = createDB(`x-a-${Math.random()}`);
+    await save('focus_sessions', sess('f1', A, 20, '18'), a);
+    await save('rank_reviews', { id: `rank:${A}:rank-v1`, week_start: A, rank: 'Iron' }, a);
+    await save('ai_records', { id: 'ai:task:t:1', kind: 'task_assessment', ref: 't' }, a);
+    const data = await exportAll(a);
+    for (const t of ['mission_plans', 'focus_sessions', 'study_sessions', 'rank_reviews', 'attention_weeks', 'experiments', 'ai_records', 'review_proposals']) expect(data.tables[t], t).toBeDefined();
+    const b = createDB(`x-b-${Math.random()}`);
+    await importAll(data, b);
+    expect((await b.focus_sessions.toArray()).length).toBe(1);
+    expect((await b.rank_reviews.toArray())[0].rank).toBe('Iron');
+  });
+});
