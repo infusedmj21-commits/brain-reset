@@ -10,6 +10,8 @@ import { applyTheme, getName } from './theme.js';
 import { registerSW } from 'virtual:pwa-register';
 import { renderToday } from './views/today.js';
 import { renderHome } from './views/home.js';
+import { renderMissions } from './views/missions.js';
+import { renderFocus } from './views/focus.js';
 import { renderVentures } from './views/ventures.js';
 import { seedVentures } from './data/ventures.js';
 import { seedRoles } from './data/money.js';
@@ -30,7 +32,9 @@ import { renderLife } from './views/life.js';
 import { onSyncStatus, setOnRemoteChange, startSync, syncStatus } from './sync.js';
 
 const routes = {
-  home: renderHome,
+  home: renderMissions,
+  focus: renderFocus,
+  dashboard: renderHome, // the pre-V2 Home, kept reachable until V2 is accepted
   ventures: renderVentures,
   money: renderMoney,
   health: renderHealth,
@@ -52,6 +56,7 @@ const routes = {
 const LIFE_ROUTES = ['life', 'money', 'health', 'tasks', 'settings', 'today', 'sprint', 'palace', 'unprompted'];
 function tabFor(route, params) {
   if (route === 'ventures') return 'ventures';
+  if (route === 'focus' || route === 'dashboard') return 'home';
   if (route === 'spanish') return 'spanish';
   if (route === 'cards') return params[1] === 'es' ? 'spanish' : 'life';
   if (route === 'progress' || route === 'review') return 'progress';
@@ -219,8 +224,8 @@ const updateSW = registerSW({
 });
 function safeToReload() {
   const [name, ...params] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  if (name === 'sprint') return false;
-  if (['health', 'palace', 'unprompted', 'cards'].includes(name) && params.length) return false;
+  if (name === 'sprint' || name === 'focus') return false;
+  if (['health', 'palace', 'unprompted', 'cards', 'spanish'].includes(name) && params.length) return false;
   const a = document.activeElement;
   return !(a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName));
 }
