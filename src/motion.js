@@ -1,4 +1,4 @@
-// Entry motion from the glass style guide: cards rise in, and one timer counts every number up.
+// Entry motion (V2, spec §11.1): a short fade-and-settle on page change, numbers count up. Nothing on redraws.
 // Runs on first load and on each page change, never on a redraw of the same page.
 
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,7 +22,7 @@ function blocks(root) {
 function rise(root, start) {
   blocks(root).forEach((el, i) => {
     el.classList.add('rise');
-    el.style.animationDelay = `${(start + Math.min(i, 14) * 0.07).toFixed(2)}s`;
+    el.style.animationDelay = `${(start + Math.min(i, 6) * 0.03).toFixed(2)}s`;
     el.addEventListener(
       'animationend',
       () => {
@@ -76,24 +76,16 @@ function countUp(root, delay) {
 /** Call after a page renders. `first` is the very first page after the splash. */
 export function animatePage(root, { first = false } = {}) {
   if (reduce.matches) return;
-  rise(root, first ? 1.2 : 0);
-  countUp(root, first ? 1.35 : 0.3);
-  // Sparklines draw left to right once the cards have landed.
-  root.style.setProperty('--spark-delay', first ? '1.6s' : '0.45s');
+  rise(root, 0);
+  countUp(root, 0.1);
+  root.style.setProperty('--spark-delay', '0.2s');
   root.classList.add('entering');
   clearTimeout(entering);
-  entering = setTimeout(() => root.classList.remove('entering'), (first ? 3.3 : 2.1) * 1000);
+  entering = setTimeout(() => root.classList.remove('entering'), 900);
 }
 
 /** Splash and shell entrance on first load. */
 export function startEntrance() {
-  const splash = document.getElementById('splash');
-  if (reduce.matches) {
-    splash?.remove();
-    return;
-  }
-  const shell = document.querySelector('.shell');
-  shell?.classList.add('enter');
-  setTimeout(() => shell?.classList.remove('enter'), 2100);
-  setTimeout(() => splash?.remove(), 1950);
+  // V2: no splash or shell entrance. The app opens straight onto Today.
+  document.getElementById('splash')?.remove();
 }

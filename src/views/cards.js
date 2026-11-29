@@ -113,20 +113,22 @@ export async function renderCards(el, rerender, ctx) {
   const date = today();
   const now = new Date();
   const day = await loadDay(date);
-  const plans = await Promise.all(DECKS.map(async (d) => ({ ...(await planFor(d, date, now, day)), extras: await deckExtras(d) })));
+  // Spanish has its own tab; this overview (Life → Other study) shows every other deck.
+  const shown = ctx?.only ? DECKS.filter((d) => d.id === ctx.only) : DECKS.filter((d) => d.id !== 'es');
+  const plans = await Promise.all(shown.map(async (d) => ({ ...(await planFor(d, date, now, day)), extras: await deckExtras(d) })));
   const dayLog = await getDayLog(date);
   const reviewsToday = plans.reduce((t, p) => t + p.reviews.filter((r) => r.date === date).length, 0);
 
   el.innerHTML = `
     <div class="eyebrow">${esc(TIERS[day.tier].label)} · ${esc(day.why)}</div>
-    <h1 class="page-title">Cards</h1>
+    <h1 class="page-title">${ctx?.only ? 'Spanish' : 'Other study'}</h1>
     ${
-      !DECKS.length
-        ? '<div class="empty-hint" style="margin-top:18px">No decks yet. They arrive as files in the app, so there’s nothing to set up.</div>'
-        : `<div class="deck-grid">${DECKS.map((deck, i) => deckCard(deck, plans[i])).join('')}</div>`
+      !shown.length
+        ? '<div class="empty-hint" style="margin-top:18px">No decks here yet. Import one below.</div>'
+        : `<div class="deck-grid">${shown.map((deck, i) => deckCard(deck, plans[i])).join('')}</div>`
     }
     ${
-      DECKS.length
+      shown.length || !ctx?.only
         ? `<div class="layout">
             <section>
               <div class="sec"><h2>Reviews coming up</h2><span class="aside">Next 7 days, all decks</span></div>
@@ -140,13 +142,13 @@ export async function renderCards(el, rerender, ctx) {
                 <div class="stat-row"><span class="muted">Time</span><strong class="num">${dayLog?.cards?.minutes_actual ?? 0} min</strong></div>
                 <p class="muted small" style="margin:0">Desired retention 90%. New cards adapt to your day load, your review pile and how much you’ve been forgetting this week.</p>
               </div>
-              <div class="credits" style="margin-top:10px">${DECKS.flatMap((d) => d.credits ?? []).map((c) => `<span>${esc(c)}</span>`).join('')}
+              <div class="credits" style="margin-top:10px">${shown.flatMap((d) => d.credits ?? []).map((c) => `<span>${esc(c)}</span>`).join('')}
               </div>
-              <label class="import-deck card">
+              ${ctx?.only ? '' : `<label class="import-deck card">
                 <span><b>Import a deck</b><span class="muted small">A deck file Claude sent you. It’s saved to your account only, never the app’s code.</span></span>
                 <span class="btn-mini">Choose file</span>
                 <input type="file" accept=".json,application/json" id="deck-file" hidden>
-              </label>
+              </label>`}
             </aside>
           </div>`
         : ''
